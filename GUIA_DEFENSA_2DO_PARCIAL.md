@@ -371,7 +371,7 @@ Es **I-CASE (integrada)**:
   diagrama **01**.
 
 **E4-bis. ¿Dónde está desplegado? ¿Por qué en Ohio?**
-- EC2 t3.micro en **us-east-2 (Ohio)**, IP fija `77.112.242.36`, dominio
+- EC2 t3.micro en **us-east-2 (Ohio)**, IP fija `3.20.199.214`, dominio
   DuckDNS con certificado de Let's Encrypt (vence el 03/12/2026).
 - La cuenta de AWS pertenece a una organización educativa cuya política (SCP)
   solo permite EC2 en Ohio: Virginia y São Paulo están bloqueadas. El precio

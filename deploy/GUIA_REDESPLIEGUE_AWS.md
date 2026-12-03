@@ -29,6 +29,12 @@ Al volver a encenderlo, el costo aproximado es: t3.micro ≈ 7,6 USD/mes + disco
 
 ## Redespliegue del 07/11/2026: cuenta nueva, región Ohio
 
+**Actualizado el 02/12/2026:** el 18/11 se dio de baja todo (servidor, IP, bucket, Security
+Group y key pair) y el 02/12 se recreó desde cero con esta misma guía. Cambiaron la IP, el
+servidor, el Security Group y la llave (`.deploy\diagramador-uml-key-ohio.pem` es la nueva);
+el certificado HTTPS se renovó con certbot hasta el 03/03/2027 y se renueva solo
+(`renew_hook` reinicia el frontend). Se restauró el respaldo del 18/10/2026.
+
 La cuenta nueva (`441356679038`) pertenece a una organización educativa cuya
 política solo permite EC2 en **us-east-2 (Ohio)**; Virginia, São Paulo y las demás
 están bloqueadas. Por eso los recursos actuales son otros que los de esta guía:
@@ -36,8 +42,8 @@ están bloqueadas. Por eso los recursos actuales son otros que los de esta guía
 | Qué | Valor actual |
 |---|---|
 | Región | `us-east-2` (`$env:AWS_DEFAULT_REGION = "us-east-2"` antes de los comandos) |
-| Instancia / IP fija | `i-0a073deff05ced4a6` / `77.112.242.36` |
-| Security Group | `sg-0daa4cfcf8a80774c` |
+| Instancia / IP fija | `i-098bd6057dde88702` / `3.20.199.214` (allocation `eipalloc-0d32176c195818ba3`) |
+| Security Group | `sg-041f9d685b50d3056` (`diagramador-uml-sg`) |
 | Key pair | `diagramador-uml-key-ohio` → `.deploy\diagramador-uml-key-ohio.pem` |
 | Bucket | `diagramador-uml-adjuntos-g43` (política del usuario de la app: `deploy/iam/politica-app-s3.json`) |
 | Usuarios IAM | `diagramador-deploy` (EC2 + S3 + SSM lectura, para la CLI) y `diagramador-app-s3` (solo el bucket) |
