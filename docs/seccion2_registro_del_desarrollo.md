@@ -320,12 +320,13 @@ efectivo.
 
 ---
 
-## 2.8 Pendientes y limitaciones (al 07/11/2026)
+## 2.8 Pendientes y limitaciones (al 03/12/2026)
 
 | Tema | Estado |
 |---|---|
-| Desplegar MongoDB en el servidor y migrar los datos del 1er Parcial | Hecho el 17/10/2026; el 07/11/2026 se redesplegó en una cuenta nueva de AWS con los mismos datos |
-| Notificaciones del visor móvil en un Android real | Pendiente de verificar en el teléfono (en la versión web el navegador no permitió conceder el permiso) |
-| Corte de internet real (WiFi apagado) con `cloud-first` | Pendiente; se ensaya antes de la defensa |
+| Desplegar MongoDB en el servidor y migrar los datos del 1er Parcial | Hecho el 17/10/2026. Se redesplegó en AWS el 07/11/2026 (cuenta nueva) y el 02/12/2026 (servidor nuevo, IP 3.20.199.214, certificado HTTPS renovado hasta el 03/03/2027), restaurando el respaldo del 18/10/2026: 13 diagramas, 13 usuarios y 88 mensajes |
+| Notificaciones del visor móvil en un Android real | Limitación conocida: no se verificó en un teléfono; en la versión web el navegador no permitió conceder el permiso. La IA sin conexión de la app móvil sí se verificó en un teléfono real en el 1er Parcial |
+| Funcionamiento sin internet | Verificado el 03/12/2026 de forma simulada: con el backend local **sin la clave de Gemini** (como si no hubiera nube), tres usuarios preguntaron a la vez y la IA local respondió a los tres (13,5 s, 20,6 s y 28,6 s). En la versión local el orden es `local-first`, así que el chat no depende de internet. No se probó apagando el WiFi; las fotos y los proyectos completos sí necesitan Gemini |
 | Guardado *last-write-wins*: un guardado reemplaza el modelo completo | Limitación conocida, mitigada con bloqueos por clase y con el historial de versiones, que permite restaurar |
-| Simulacro final con tres usuarios y el visor móvil | Pendiente, antes del 10/11/2026 |
+| Simulacro con tres usuarios a la vez | Hecho el 03/12/2026 en la versión local: tres cuentas en el mismo diagrama (la sala marcó 3 conectados) preguntaron a la IA al mismo tiempo. La IA local respondió a cada uno por su nombre, **en cola**: 13,7 s, 23,3 s y 29,6 s, con 2 cambios aplicados en el lienzo. Una explicación teórica salió incorrecta (dijo que 1..\* es "máximo uno"): el modelo local de 1,5B es fiable para editar el lienzo, menos para teoría |
+| IA local con varios usuarios | Limitación conocida: Ollama atiende un pedido a la vez (`OLLAMA_NUM_PARALLEL=1` en CPU), por lo que con tres usuarios el tercero espera unos 30 s |
