@@ -50,6 +50,17 @@ export async function loginUser(email: string, password: string): Promise<AuthRe
   return data;
 }
 
+/** Client ID público de Google, o null si el login con Google no está configurado. */
+export async function fetchGoogleClientId(): Promise<string | null> {
+  const { data } = await api.get<{ clientId: string | null }>('/auth/google/config');
+  return data.clientId ?? null;
+}
+
+export async function loginWithGoogle(credential: string): Promise<AuthResult> {
+  const { data } = await api.post<AuthResult>('/auth/google', { credential });
+  return data;
+}
+
 export async function updateUserProfile(dto: UpdateProfileDto): Promise<AuthResult> {
   const { data } = await api.patch<AuthResult>('/auth/profile', dto);
   return data;

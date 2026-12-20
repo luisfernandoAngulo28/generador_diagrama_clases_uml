@@ -40,6 +40,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "fast-xml-parser": "^5.11.1",
+    "google-auth-library": "^11.4.1",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.11.2",
     "pg": "^8.23.0",

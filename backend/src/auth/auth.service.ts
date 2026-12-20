@@ -1,7 +1,14 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { OAuth2Client } from 'google-auth-library';
+import { displayNameFor, toGoogleIdentity, unusablePassword } from './google-identity.js';
 import { UsersService } from '../users/users.service.js';
 import type { User } from '../users/entities/user.entity.js';
 import type { RegisterDto } from './dto/register.dto.js';
@@ -68,6 +75,46 @@ export class AuthService {
     if (!valid) {
       throw new UnauthorizedException('Correo o contraseña incorrectos.');
     }
+    return this.toAuthResult(user);
+  }
+
+  /** Client ID de Google (público). Vacío = login con Google desactivado. */
+  get googleClientId(): string | null {
+    return this.config.get<string>('GOOGLE_CLIENT_ID')?.trim() || null;
+  }
+
+  private googleClient?: OAuth2Client;
+
+  /**
+   * Login con Google: verifica el ID token (firma de Google, audiencia = nuestro
+   * Client ID y vencimiento). Si el correo ya tiene cuenta entra a esa misma;
+   * si no, crea una cuenta nueva sin contraseña utilizable.
+   */
+  async loginWithGoogle(credential: string): Promise<AuthResult> {
+    const clientId = this.googleClientId;
+    if (!clientId) {
+      throw new ServiceUnavailableException('El inicio de sesión con Google no está configurado.');
+    }
+    this.googleClient ??= new OAuth2Client(clientId);
+    let identity;
+    try {
+      const ticket = await this.googleClient.verifyIdToken({ idToken: credential, audience: clientId });
+      identity = toGoogleIdentity(ticket.getPayload());
+    } catch {
+      throw new UnauthorizedException('No se pudo verificar la cuenta de Google.');
+    }
+    if (!identity) {
+      throw new UnauthorizedException('La cuenta de Google no tiene un correo verificado.');
+    }
+
+    const existing = await this.usersService.findByEmail(identity.email);
+    if (existing) return this.toAuthResult(existing);
+
+    const user = await this.usersService.create({
+      name: displayNameFor(identity),
+      email: identity.email,
+      passwordHash: await bcrypt.hash(unusablePassword(), SALT_ROUNDS),
+    });
     return this.toAuthResult(user);
   }
 

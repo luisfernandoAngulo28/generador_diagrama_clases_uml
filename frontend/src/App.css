@@ -1172,6 +1172,27 @@
   padding: 0;
 }
 
+.login-card__divider {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: #a0aec0;
+  font-size: 12px;
+}
+
+.login-card__divider::before,
+.login-card__divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid #4a5568;
+}
+
+.login-card__google {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
 .toolbar__user {
   display: inline-flex;
   align-items: center;
