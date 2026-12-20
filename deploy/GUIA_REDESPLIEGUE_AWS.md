@@ -29,7 +29,9 @@ Al volver a encenderlo, el costo aproximado es: t3.micro ≈ 7,6 USD/mes + disco
 
 ## Redespliegue del 07/11/2026: cuenta nueva, región Ohio
 
-**Actualizado el 02/12/2026:** el 18/11 se dio de baja todo (servidor, IP, bucket, Security
+**Actualizado el 20/12/2026:** el 16/12 se dio de baja todo otra vez y el 20/12 se recreó (servidor, IP 13.185.164.19, Security Group, bucket y usuarios IAM nuevos; la key pair se importó desde la misma `.pem`). Certificado nuevo hasta el 20/03/2027 (`deploy-hook` reinicia `app-frontend-1`). Se restauró el respaldo del 16/12/2026 (`.deploy/backups/*-20261216*`).
+
+**Antes, el 02/12/2026:** el 18/11 se dio de baja todo (servidor, IP, bucket, Security
 Group y key pair) y el 02/12 se recreó desde cero con esta misma guía. Cambiaron la IP, el
 servidor, el Security Group y la llave (`.deploy\diagramador-uml-key-ohio.pem` es la nueva);
 el certificado HTTPS se renovó con certbot hasta el 03/03/2027 y se renueva solo
@@ -42,8 +44,8 @@ están bloqueadas. Por eso los recursos actuales son otros que los de esta guía
 | Qué | Valor actual |
 |---|---|
 | Región | `us-east-2` (`$env:AWS_DEFAULT_REGION = "us-east-2"` antes de los comandos) |
-| Instancia / IP fija | `i-098bd6057dde88702` / `3.20.199.214` (allocation `eipalloc-0d32176c195818ba3`) |
-| Security Group | `sg-041f9d685b50d3056` (`diagramador-uml-sg`) |
+| Instancia / IP fija | `i-0eaebdbe89952f6c9` / `13.185.164.19` (allocation `eipalloc-026ba80383217f2a1`) |
+| Security Group | `sg-0808c90d1f200467f` (`diagramador-uml-sg`) |
 | Key pair | `diagramador-uml-key-ohio` → `.deploy\diagramador-uml-key-ohio.pem` |
 | Bucket | `diagramador-uml-adjuntos-g43` (política del usuario de la app: `deploy/iam/politica-app-s3.json`) |
 | Usuarios IAM | `diagramador-deploy` (EC2 + S3 + SSM lectura, para la CLI) y `diagramador-app-s3` (solo el bucket) |

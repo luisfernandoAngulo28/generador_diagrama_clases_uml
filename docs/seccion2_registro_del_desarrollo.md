@@ -324,7 +324,7 @@ efectivo.
 
 | Tema | Estado |
 |---|---|
-| Desplegar MongoDB en el servidor y migrar los datos del 1er Parcial | Hecho el 17/10/2026. Se redesplegó en AWS el 07/11/2026 (cuenta nueva) y el 02/12/2026 (servidor nuevo, IP 3.20.199.214, certificado HTTPS renovado hasta el 03/03/2027), restaurando el respaldo del 18/10/2026: 13 diagramas, 13 usuarios y 88 mensajes |
+| Desplegar MongoDB en el servidor y migrar los datos del 1er Parcial | Hecho el 17/10/2026. Se redesplegó en AWS el 07/11/2026 (cuenta nueva) y el 02/12/2026 y el 20/12/2026 (servidor nuevo, IP 13.185.164.19, certificado HTTPS hasta el 20/03/2027), restaurando el último respaldo: 13 diagramas, 14 usuarios y 88 mensajes |
 | Notificaciones del visor móvil en un Android real | Limitación conocida: no se verificó en un teléfono; en la versión web el navegador no permitió conceder el permiso. La IA sin conexión de la app móvil sí se verificó en un teléfono real en el 1er Parcial |
 | Funcionamiento sin internet | Verificado el 03/12/2026 de forma simulada: con el backend local **sin la clave de Gemini** (como si no hubiera nube), tres usuarios preguntaron a la vez y la IA local respondió a los tres (13,5 s, 20,6 s y 28,6 s). En la versión local el orden es `local-first`, así que el chat no depende de internet. No se probó apagando el WiFi; las fotos y los proyectos completos sí necesitan Gemini |
 | Guardado *last-write-wins*: un guardado reemplaza el modelo completo | Limitación conocida, mitigada con bloqueos por clase y con el historial de versiones, que permite restaurar |
