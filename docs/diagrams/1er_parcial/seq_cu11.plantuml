@@ -1,0 +1,14 @@
+@startuml seq_cu11
+!include ../2do_parcial/pud/_seq.iuml
+title CU11 — Dictar Comando por Voz\n<size:11>Diagrama de Secuencia · UML 2.5.1 · Ciclo 1 · cada mensaje es una operación de la clase que lo recibe</size>
+actor Usuario as U
+boundary ":ChatPanel" as CP
+control ":useSpeechRecognition" as SR
+participant ":SpeechRecognition" as WS
+U -> SR : start() [botón del micrófono]
+SR -> WS : start()
+WS -> WS : onresult(event) [el usuario dicta la frase]
+WS --> SR : transcripción
+SR -> CP : sendText(transcript) [onResult]
+note over CP : el texto sigue el mismo camino que en CU10
+@enduml

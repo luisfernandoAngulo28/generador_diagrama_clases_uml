@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { DiagramsService } from './diagrams.service.js';
+import { DiagramsGateway } from './diagrams.gateway.js';
+import { VersionsService } from './versions.service.js';
 import { CreateDiagramDto } from './dto/create-diagram.dto.js';
 import { UpdateDiagramDto } from './dto/update-diagram.dto.js';
 import { ImportXmiDto } from './dto/import-xmi.dto.js';
@@ -23,7 +25,29 @@ import type { JwtPayload } from '../auth/auth.service.js';
 
 @Controller('diagrams')
 export class DiagramsController {
-  constructor(private readonly diagramsService: DiagramsService) {}
+  constructor(
+    private readonly diagramsService: DiagramsService,
+    private readonly diagramsGateway: DiagramsGateway,
+    private readonly versionsService: VersionsService,
+  ) {}
+
+  /** Version history: one snapshot per save with real changes (latest first). */
+  @Get(':id/versions')
+  listVersions(@Param('id') id: string) {
+    return this.versionsService.list(id);
+  }
+
+  /** Brings back an earlier version; the result is a new version and goes to the bitácora. */
+  @Post(':id/versions/:versionId/restore')
+  async restoreVersion(
+    @Param('id') id: string,
+    @Param('versionId') versionId: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const diagram = await this.diagramsService.restoreVersion(id, versionId, user);
+    this.diagramsGateway.emitAuthorship(id, diagram.model);
+    return diagram;
+  }
 
   @Post()
   create(@Body() dto: CreateDiagramDto, @CurrentUser() user: JwtPayload) {
@@ -45,7 +69,7 @@ export class DiagramsController {
         err instanceof Error ? err.message : 'No se pudo interpretar el archivo XMI.',
       );
     }
-    return this.diagramsService.create({ name: parsed.name, model: parsed.model }, user);
+    return this.diagramsService.create({ name: parsed.name, model: parsed.model }, user, 'XMI_IMPORT');
   }
 
   @Get(':id/xmi')
@@ -85,8 +109,10 @@ export class DiagramsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateDiagramDto, @CurrentUser() user: JwtPayload) {
-    return this.diagramsService.update(id, dto, user);
+  async update(@Param('id') id: string, @Body() dto: UpdateDiagramDto, @CurrentUser() user: JwtPayload) {
+    const diagram = await this.diagramsService.update(id, dto, user, dto.source ?? 'MANUAL');
+    if (dto.model) this.diagramsGateway.emitAuthorship(id, diagram.model);
+    return diagram;
   }
 
   @Delete(':id')

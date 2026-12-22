@@ -1,0 +1,24 @@
+@startuml seq_cu12
+!include ../2do_parcial/pud/_seq.iuml
+title CU12 — Interpretar Foto de Pizarra\n<size:11>Diagrama de Secuencia · UML 2.5.1 · Ciclo 1 · cada mensaje es una operación de la clase que lo recibe</size>
+actor Usuario as U
+boundary ":App" as A
+participant ":ApiClient" as API
+control ":AiController" as C
+control ":AiService" as AI
+control ":HybridAiProvider" as H
+participant ":Multiplicity" as M
+U -> A : handlePhotoSelected(e) [Archivo → Foto de pizarra]
+A -> A : readFileAsBase64(file)
+A -> API : interpretDiagramPhoto(base64, mediaType)
+API -> C : interpretPhoto(dto) [POST /ai/interpret-photo]
+C -> AI : interpretDiagramPhoto(imageBase64, mediaType)
+AI -> H : interpretDiagramPhoto(imageBase64, mediaType)
+H --> AI : clases y relaciones (JSON)
+AI --> C : modelo reconocido
+C --> API : 200
+API --> A : modelo
+A -> A : pushHistory()
+A -> M : edgeAppearance(rel.type)
+A --> U : clases nuevas en el lienzo
+@enduml

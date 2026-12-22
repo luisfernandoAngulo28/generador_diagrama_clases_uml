@@ -4,7 +4,8 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 import type { UmlModel } from '../../diagrams/uml.types.js';
 import type { EditDiagramResult } from '../operations.types.js';
 import { EDIT_SYSTEM_PROMPT, VISION_SYSTEM_PROMPT, stripJsonFences } from '../prompts.js';
-import type { AiProvider } from './ai-provider.interface.js';
+import type { AiCallOptions, AiProvider } from './ai-provider.interface.js';
+import { firstAnswer } from './first-answer.js';
 
 function isTransientGeminiError(err: unknown): boolean {
   const status = (err as { status?: number } | undefined)?.status;
@@ -13,28 +14,15 @@ function isTransientGeminiError(err: unknown): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Gemini a veces devuelve 503 "high demand" por unos segundos (observado
- * en vivo el 2026-09-20, ver docs/Checklist_Examen_Final.md). Reintenta
- * un par de veces con backoff corto antes de darlo por fallido, para que
- * un bache momentaneo de Google no tumbe la demo.
- */
-async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
-  let lastErr: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (!isTransientGeminiError(err) || i === attempts - 1) throw err;
-      await sleep(800 * (i + 1));
-    }
-  }
-  throw lastErr;
-}
+/** How long the main model gets before the light one is asked too. */
+const HEDGE_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 60_000;
+/** Pauses before asking every model again after a 503/429 ("high demand" lasts seconds). */
+const RETRY_PAUSES_MS = [1_000, 3_000];
 
 @Injectable()
 export class GeminiProvider implements AiProvider {
+  readonly id = 'GEMINI_CLOUD' as const;
   private readonly client: GoogleGenerativeAI;
   private readonly modelName: string;
 
@@ -55,20 +43,23 @@ export class GeminiProvider implements AiProvider {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     contents: any,
   ): Promise<string> {
-    const candidates = this.getCandidateModels();
+    const attempts = this.getCandidateModels().map((model) => async () => {
+      const genModel = this.client.getGenerativeModel(
+        { model, systemInstruction },
+        { timeout: REQUEST_TIMEOUT_MS },
+      );
+      const result = await genModel.generateContent(contents);
+      return result.response.text();
+    });
     let lastError: unknown;
 
-    for (const modelCandidate of candidates) {
+    for (const pause of [0, ...RETRY_PAUSES_MS]) {
+      if (pause) await sleep(pause);
       try {
-        const genModel = this.client.getGenerativeModel({
-          model: modelCandidate,
-          systemInstruction,
-        });
-        const result = await withRetry(() => genModel.generateContent(contents));
-        return result.response.text();
+        return await firstAnswer(attempts, HEDGE_MS);
       } catch (err) {
         lastError = err;
-        continue;
+        if (!isTransientGeminiError(err)) break;
       }
     }
 
@@ -80,10 +71,33 @@ export class GeminiProvider implements AiProvider {
     throw lastError;
   }
 
-  async editDiagram(message: string, model: UmlModel): Promise<EditDiagramResult> {
-    const prompt = `Modelo actual del diagrama:\n${JSON.stringify(model)}\n\nMensaje del usuario:\n${message}`;
+  /** True when an API key is configured; without it the hybrid engine won't try the cloud. */
+  isConfigured(): boolean {
+    return Boolean(this.configService.get<string>('GEMINI_API_KEY'));
+  }
 
-    const rawText = await this.generateWithFallback(EDIT_SYSTEM_PROMPT, prompt);
+  async editDiagram(
+    message: string,
+    model: UmlModel,
+    options: AiCallOptions = {},
+  ): Promise<EditDiagramResult> {
+    const prompt = `Modelo actual del diagrama:\n${JSON.stringify(model)}\n\nMensaje del usuario:\n${message}`;
+    const contents = options.image
+      ? [
+          { inlineData: { mimeType: options.image.mediaType, data: options.image.data } },
+          {
+            text:
+              `${prompt}\n\nEl usuario adjuntó la imagen de arriba. Léela para responder: si pide ` +
+              `transcribirla, copia el texto tal cual en "reply"; si es un diagrama UML y pide ` +
+              `dibujarlo o pasarlo al lienzo, usa operaciones. Responde en el mismo JSON de siempre.`,
+          },
+        ]
+      : prompt;
+
+    const rawText = await this.generateWithFallback(
+      options.systemPrompt ?? EDIT_SYSTEM_PROMPT,
+      contents,
+    );
     const jsonText = stripJsonFences(rawText);
 
     try {

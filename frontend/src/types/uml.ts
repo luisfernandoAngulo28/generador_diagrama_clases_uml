@@ -1,10 +1,38 @@
 export type Visibility = 'public' | 'private' | 'protected' | 'package';
 
+/** Who created / last edited a model element; filled in by the server (2do Parcial). */
+export interface AuthorStamp {
+  userId: string;
+  userName: string;
+  /** ISO-8601 */
+  timestamp: string;
+  source?: 'MANUAL' | 'AI' | 'XMI_IMPORT' | 'PHOTO';
+}
+
+export interface ElementAuthorship {
+  author?: AuthorStamp;
+  lastModifiedBy?: AuthorStamp;
+}
+
+/** classId → authorship of the class and of each attribute (by name). Same shape as `diagram:authorship`. */
+export type AuthorshipIndex = Record<
+  string,
+  ElementAuthorship & { attributes: Record<string, ElementAuthorship> }
+>;
+
 export interface UmlAttribute {
   name: string;
   type: string;
   visibility: Visibility;
   isPrimaryKey?: boolean;
+  /** UML 2.5: static (class-scoped) feature, drawn underlined. */
+  isStatic?: boolean;
+  /** UML 2.5: derived attribute, drawn with a leading "/". */
+  isDerived?: boolean;
+  /** UML 2.5 attribute multiplicity, e.g. "0..*" → "telefonos : String [0..*]". */
+  multiplicity?: string;
+  author?: AuthorStamp;
+  lastModifiedBy?: AuthorStamp;
 }
 
 export interface UmlOperation {
@@ -13,11 +41,17 @@ export interface UmlOperation {
   visibility: Visibility;
   /** Free-text parameter list, e.g. "id: Long, nombre: String" — not code-generated. */
   parameters?: string;
+  /** UML 2.5: static operation, drawn underlined. */
+  isStatic?: boolean;
+  /** UML 2.5: abstract operation, drawn in italics. */
+  isAbstract?: boolean;
 }
 
 export type ClassStereotype = 'enum' | 'abstract' | 'interface';
 
 export interface UmlClass {
+  author?: AuthorStamp;
+  lastModifiedBy?: AuthorStamp;
   id: string;
   name: string;
   attributes: UmlAttribute[];
@@ -34,6 +68,8 @@ export interface UmlClass {
   /** Canvas position, persisted so a reloaded/shared diagram keeps its layout. */
   position?: { x: number; y: number };
 }
+
+export type Navigability = 'SOURCE_TO_TARGET' | 'TARGET_TO_SOURCE';
 
 export type RelationType =
   | 'ASSOCIATION'
@@ -54,6 +90,16 @@ export interface UmlRelation {
   targetClassId: string;
   sourceRole?: string;
   targetRole?: string;
+  /**
+   * UML 2.5 multiplicities typed by the user ("1", "0..1", "2..5", "1..*"). When absent, the
+   * multiplicity follows the relation type (ONE_TO_MANY → 1 / 0..*), as before.
+   */
+  sourceMultiplicity?: string;
+  targetMultiplicity?: string;
+  /** UML 2.5 navigability: an open arrowhead on the navigable end. Absent = unspecified. */
+  navigability?: Navigability;
+  /** UML 2.5 association class: a class attached with a dashed line to this association. */
+  associationClassId?: string;
 }
 
 export interface UmlNote {
@@ -73,6 +119,8 @@ export interface Diagram {
   id: string;
   name: string;
   model: UmlModel;
+  /** Room setting: whether the AI moderator may modify the canvas (default true). */
+  aiCanEditCanvas?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -130,4 +178,20 @@ export type DiagramOperation =
 export interface EditDiagramResult {
   reply: string;
   operations: DiagramOperation[];
+}
+
+/** Builds the authorship index from a model loaded from the server. */
+export function authorshipIndexOf(model: UmlModel): AuthorshipIndex {
+  return Object.fromEntries(
+    model.classes.map((c) => [
+      c.id,
+      {
+        author: c.author,
+        lastModifiedBy: c.lastModifiedBy,
+        attributes: Object.fromEntries(
+          c.attributes.map((a) => [a.name, { author: a.author, lastModifiedBy: a.lastModifiedBy }]),
+        ),
+      },
+    ]),
+  );
 }

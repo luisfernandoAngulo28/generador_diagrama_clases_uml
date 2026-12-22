@@ -23,6 +23,7 @@ import {
   Grid3x3,
   Undo2,
   Redo2,
+  FilePlus,
   FolderOpen,
   Upload,
   Download,
@@ -39,6 +40,7 @@ import {
   Trash2,
   User as UserIcon,
   LogOut,
+  GitBranch,
   History,
   Paperclip,
   CheckCircle2,
@@ -55,18 +57,21 @@ import {
   BookOpenCheck,
   GitCompare,
   Terminal,
+  Sparkles,
 } from 'lucide-react';
 import { UmlClassNode, type UmlClassNodeData } from './components/UmlClassNode';
 import { UmlNoteNode } from './components/UmlNoteNode';
 import { layoutNodes } from './lib/layout';
 import { ClassInspector } from './components/ClassInspector';
 import { FeaturesPanel } from './components/FeaturesPanel';
-import { RelationInspector } from './components/RelationInspector';
+import { RelationInspector, type RelationPatch } from './components/RelationInspector';
 import { ClassTreePanel } from './components/ClassTreePanel';
 import { ChatPanel } from './components/ChatPanel';
+import { AiModeBar } from './components/AiModeBar';
 import { ValidationPanel } from './components/ValidationPanel';
 import { DiagramsListPanel } from './components/DiagramsListPanel';
 import { HistoryPanel } from './components/HistoryPanel';
+import { VersionsPanel } from './components/VersionsPanel';
 import { AttachmentsPanel } from './components/AttachmentsPanel';
 import { TemplatesPanel } from './components/TemplatesPanel';
 import { CodePreviewModal } from './components/CodePreviewModal';
@@ -102,7 +107,20 @@ import type {
   UmlModel,
   ValidationResult,
 } from './types/uml';
-import { RELATION_LABELS } from './types/uml';
+import { RELATION_LABELS, authorshipIndexOf, type AuthorshipIndex, type Navigability, type UmlRelation } from './types/uml';
+
+/** Edge data of a model relation: everything the canvas shows besides its two ends. */
+function relationEdgeData(rel: UmlRelation) {
+  return {
+    type: rel.type,
+    sourceRole: rel.sourceRole,
+    targetRole: rel.targetRole,
+    sourceMultiplicity: rel.sourceMultiplicity,
+    targetMultiplicity: rel.targetMultiplicity,
+    navigability: rel.navigability,
+    associationClassId: rel.associationClassId,
+  };
+}
 import {
   createDiagram,
   downloadGeneratedBackend,
@@ -161,8 +179,8 @@ const TOUR_STEPS: TourStep[] = [
   },
   {
     target: '.chat-panel',
-    title: 'Asistente de IA',
-    body: 'Pregúntale al asistente sobre modelado UML, buenas prácticas o pídele ayuda para interpretar tu diagrama. Responde solo temas de ingeniería de software.',
+    title: 'Chat del equipo con el Moderador IA',
+    body: 'Este chat es público: todo tu equipo ve cada pregunta y respuesta. Con el botón del robot activo, el Moderador IA te responde por tu nombre, explica conceptos de ingeniería de software y, solo si se lo pides, aplica cambios al diagrama.',
   },
 ];
 
@@ -178,6 +196,25 @@ function createDefaultClass(): UmlClass {
   };
 }
 
+const AI_MODE_KEY = 'case.aiMode';
+
+// A remembered view is only a convenience: blocked storage just means starting in the canvas.
+function readAiModePreference(): boolean {
+  try {
+    return localStorage.getItem(AI_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveAiModePreference(on: boolean) {
+  try {
+    localStorage.setItem(AI_MODE_KEY, on ? '1' : '0');
+  } catch {
+    // Not remembered next time; nothing else depends on it.
+  }
+}
+
 function AppInner() {
   const { user, logout } = useAuth();
   const toast = useToast();
@@ -186,6 +223,7 @@ function AppInner() {
   const { fitView, setCenter, getNodes, getNodesBounds, deleteElements, screenToFlowPosition } = useReactFlow();
   const [diagramId, setDiagramId] = useState<string | null>(null);
   const [diagramName, setDiagramName] = useState('Mi Diagrama');
+  const [aiCanEditCanvas, setAiCanEditCanvas] = useState(true);
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
   const [nextRelationType, setNextRelationType] = useState<RelationType>('ASSOCIATION');
@@ -203,8 +241,13 @@ function AppInner() {
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [showTour, setShowTour] = useState(false);
   const [locks, setLocks] = useState<Record<string, string>>({});
+  // Granular authorship (2do Parcial), refreshed live via `diagram:authorship`.
+  const [authorship, setAuthorship] = useState<AuthorshipIndex>({});
+  // Set when the moderator's operations were applied: the next save is stamped as source 'AI'.
+  const pendingAiSaveRef = useRef(false);
   const [showDiagramsList, setShowDiagramsList] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
   const [showAttachments, setShowAttachments] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(false);
@@ -212,6 +255,8 @@ function AppInner() {
   const [codePreview, setCodePreview] = useState<CodePreviewResult | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [viewMode, setViewMode] = useState<'uml' | 'der'>('uml');
+  // Modo IA is each person's own view: the rest of the room keeps working as they prefer.
+  const [aiMode, setAiMode] = useState(readAiModePreference);
   const [showSpotlight, setShowSpotlight] = useState(false);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showMetrics, setShowMetrics] = useState(false);
@@ -380,10 +425,15 @@ function AppInner() {
   const loadDiagram = useCallback(async (id: string) => {
     const diagram = await getDiagram(id);
     setDiagramName(diagram.name);
+    setAiCanEditCanvas(diagram.aiCanEditCanvas ?? true);
+    setAuthorship(authorshipIndexOf(diagram.model));
+    const hasPosition = (p?: { x: number; y: number }) =>
+      !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
     const classNodes: Node<any>[] = diagram.model.classes.map((umlClass, index) => ({
       id: umlClass.id,
       type: 'umlClass',
-      position: umlClass.position ?? {
+      // Diagrams saved while positions were being stripped have `position: {}`.
+      position: hasPosition(umlClass.position) ? umlClass.position! : {
         x: 120 + (index % 4) * 260,
         y: 80 + Math.floor(index / 4) * 220,
       },
@@ -392,7 +442,7 @@ function AppInner() {
     const noteNodes: Node<any>[] = (diagram.model.notes ?? []).map((note, index) => ({
       id: note.id,
       type: 'umlNote',
-      position: note.position ?? {
+      position: hasPosition(note.position) ? note.position! : {
         x: 400 + (index % 3) * 220,
         y: 100 + Math.floor(index / 3) * 180,
       },
@@ -408,7 +458,7 @@ function AppInner() {
         source: rel.sourceClassId,
         target: rel.targetClassId,
         type: 'umlRelation' as const,
-        data: { type: rel.type, sourceRole: rel.sourceRole, targetRole: rel.targetRole },
+        data: relationEdgeData(rel),
         ...edgeAppearance(rel.type),
       })),
     );
@@ -417,6 +467,13 @@ function AppInner() {
     setFuture([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Refit when the layout changes and, in Modo IA, whenever the AI adds or removes classes.
+  const previewClassCount = aiMode ? nodes.length : -1;
+  useEffect(() => {
+    const timer = setTimeout(() => void fitView({ duration: 300, padding: 0.15 }), 100);
+    return () => clearTimeout(timer);
+  }, [previewClassCount, fitView]);
 
   // Load an existing diagram when opened via a shared link (?diagram=<id>).
   useEffect(() => {
@@ -433,6 +490,40 @@ function AppInner() {
     window.history.replaceState({}, '', url);
     loadDiagram(id);
     setShowDiagramsList(false);
+  }
+
+  /** Archivo → Nuevo diagrama: saves the current one, leaves its room and starts an empty canvas. */
+  async function startNewDiagram() {
+    if (diagramId) {
+      try {
+        await saveDiagram(true);
+      } catch {
+        // An autosave failure must not trap the user in the current diagram.
+      }
+      getSocket().emit('leave-diagram');
+    } else if (nodes.length > 0 && !window.confirm('El diagrama actual no está guardado. ¿Descartarlo y empezar uno nuevo?')) {
+      return;
+    }
+    if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
+    myLocksRef.current.clear();
+    setDiagramId(null);
+    setDiagramName('Mi Diagrama');
+    setNodes([]);
+    setEdges([]);
+    setAuthorship({});
+    setAiCanEditCanvas(true);
+    setLocks({});
+    setCollaboratorCount(0);
+    setEditingClassId(null);
+    setEditingEdgeId(null);
+    setValidationResult(null);
+    setLastSavedAt(null);
+    setPast([]);
+    setFuture([]);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('diagram');
+    window.history.replaceState({}, '', url);
+    toast.success('Lienzo vacío: ponle un nombre y presiona Guardar para crearlo', 'Nuevo diagrama');
   }
 
   async function handleXmiSelected(e: React.ChangeEvent<HTMLInputElement>) {
@@ -481,9 +572,9 @@ function AppInner() {
         }),
       );
       setEdges(payload.edges);
-      requestAnimationFrame(() => {
-        isApplyingRemoteRef.current = false;
-      });
+      // Cleared by the broadcast effect itself (see below). It used to be reset
+      // in requestAnimationFrame, which never runs in a background tab: the
+      // flag stayed true and that tab silently stopped sending its changes.
     }
 
     function handlePresence(data: { count: number }) {
@@ -497,6 +588,7 @@ function AppInner() {
     socket.on('diagram-update', handleRemoteUpdate);
     socket.on('presence', handlePresence);
     socket.on('locks-update', handleLocksUpdate);
+    socket.on('diagram:authorship', setAuthorship);
 
     return () => {
       socket.off('connect', onConnectSocket);
@@ -504,12 +596,18 @@ function AppInner() {
       socket.off('diagram-update', handleRemoteUpdate);
       socket.off('presence', handlePresence);
       socket.off('locks-update', handleLocksUpdate);
+      socket.off('diagram:authorship', setAuthorship);
     };
   }, [diagramId, handleEditClass, setNodes, setEdges, user]);
 
   // Broadcast local changes to other collaborators (debounced).
   useEffect(() => {
-    if (!diagramId || isApplyingRemoteRef.current) return;
+    if (isApplyingRemoteRef.current) {
+      // This render comes from a remote update: don't echo it back.
+      isApplyingRemoteRef.current = false;
+      return;
+    }
+    if (!diagramId) return;
 
     if (emitTimerRef.current) clearTimeout(emitTimerRef.current);
     emitTimerRef.current = setTimeout(() => {
@@ -665,6 +763,19 @@ function AppInner() {
     pushHistory();
     setNodes((nds) => layoutNodes(nds, edges));
     requestAnimationFrame(() => fitView({ duration: 300 }));
+  }
+
+  function toggleAiMode() {
+    const next = !aiMode;
+    if (next) {
+      // The preview is read-only: don't keep a class locked while nobody can edit it here.
+      releaseLock(editingClassId);
+      setEditingClassId(null);
+      setEditingEdgeId(null);
+      setContextMenu(null);
+    }
+    setAiMode(next);
+    saveAiModePreference(next);
   }
 
   function focusClass(nodeId: string) {
@@ -879,6 +990,13 @@ function AppInner() {
         targetClassId: e.target,
         sourceRole: (e.data?.sourceRole as string) || undefined,
         targetRole: (e.data?.targetRole as string) || undefined,
+        sourceMultiplicity: (e.data?.sourceMultiplicity as string) || undefined,
+        targetMultiplicity: (e.data?.targetMultiplicity as string) || undefined,
+        navigability: (e.data?.navigability as Navigability) || undefined,
+        // A deleted association class leaves no dangling reference behind.
+        associationClassId: classNodes.some((n) => n.id === e.data?.associationClassId)
+          ? (e.data?.associationClassId as string)
+          : undefined,
       })),
       notes: noteNodes.map((n) => ({
         id: n.id,
@@ -889,12 +1007,15 @@ function AppInner() {
     };
   }
 
-  async function saveDiagram(isAuto = false): Promise<string | undefined> {
+  async function saveDiagram(
+    isAuto = false,
+    source: 'MANUAL' | 'AI' = 'MANUAL',
+  ): Promise<string | undefined> {
     if (!isAuto) setSaving(true);
     try {
       const model = buildModel();
       if (diagramId) {
-        await updateDiagram(diagramId, diagramName, model);
+        await updateDiagram(diagramId, diagramName, model, source);
         setLastSavedAt(new Date());
         if (!isAuto) toast.success(`"${diagramName}" guardado correctamente`, 'Guardado');
         return diagramId;
@@ -910,6 +1031,24 @@ function AppInner() {
     } finally {
       if (!isAuto) setSaving(false);
     }
+  }
+
+  // After applying the moderator's operations, save right away stamped as 'AI'
+  // so the authorship shows "vía IA" and the rest of the room gets them.
+  useEffect(() => {
+    if (!pendingAiSaveRef.current) return;
+    pendingAiSaveRef.current = false;
+    void saveDiagram(true, 'AI');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes, edges]);
+
+  function applyAiOperations(operations: DiagramOperation[]) {
+    applyOperations(operations);
+    pendingAiSaveRef.current = true;
+    toast.success(
+      `La IA aplicó ${operations.length} cambio${operations.length === 1 ? '' : 's'} que pediste`,
+      'Moderador IA',
+    );
   }
 
   // Auto-guardado periódico cada 30 segundos si hay un diagrama abierto y guardado
@@ -1092,12 +1231,16 @@ function AppInner() {
           nodes.find((n) => n.id === editingEdgeRaw.target)?.data?.umlClass?.name ?? '?',
         sourceRole: (editingEdgeRaw.data?.sourceRole as string) ?? '',
         targetRole: (editingEdgeRaw.data?.targetRole as string) ?? '',
+        sourceMultiplicity: (editingEdgeRaw.data?.sourceMultiplicity as string) ?? '',
+        targetMultiplicity: (editingEdgeRaw.data?.targetMultiplicity as string) ?? '',
+        navigability: ((editingEdgeRaw.data?.navigability as Navigability) ?? '') as Navigability | '',
+        associationClassId: (editingEdgeRaw.data?.associationClassId as string) ?? '',
+        sourceClassId: editingEdgeRaw.source,
+        targetClassId: editingEdgeRaw.target,
       }
     : null;
 
-  function updateEdgeRelation(
-    patch: Partial<{ type: RelationType; sourceRole: string; targetRole: string }>,
-  ) {
+  function updateEdgeRelation(patch: RelationPatch) {
     setEdges((eds) =>
       eds.map((e) => {
         if (e.id !== editingEdgeId) return e;
@@ -1158,7 +1301,17 @@ function AppInner() {
   }, [validationResult, nodes]);
 
   return (
-    <div className="app">
+    <div className={`app${aiMode ? ' app--ai-mode' : ''}`}>
+      {aiMode && (
+        <AiModeBar
+          diagramName={diagramName}
+          classCount={nodes.filter((n) => n.type === 'umlClass').length}
+          relationCount={edges.length}
+          collaboratorCount={collaboratorCount}
+          onExit={toggleAiMode}
+        />
+      )}
+      {/* Hidden (not removed) in Modo IA: it owns the file inputs and menu state. */}
       <header className="toolbar">
         <input
           data-tour="diagram-name"
@@ -1227,6 +1380,13 @@ function AppInner() {
             label="Archivo"
             items={[
               {
+                key: 'new-diagram',
+                icon: <FilePlus size={15} />,
+                label: 'Nuevo diagrama',
+                title: 'Guarda el diagrama actual y abre un lienzo vacío',
+                onClick: () => void startNewDiagram(),
+              },
+              {
                 key: 'my-diagrams',
                 icon: <FolderOpen size={15} />,
                 label: 'Mis diagramas',
@@ -1294,6 +1454,13 @@ function AppInner() {
                 label: 'Bitácora de cambios',
                 disabled: !diagramId,
                 onClick: () => setShowHistory(true),
+              },
+              {
+                key: 'versions',
+                icon: <GitBranch size={15} />,
+                label: 'Historial de versiones',
+                disabled: !diagramId,
+                onClick: () => setShowVersions(true),
               },
               {
                 key: 'attachments',
@@ -1410,6 +1577,14 @@ function AppInner() {
         {/* Botones de acción primaria (Hero Buttons) */}
         <div className="toolbar__group">
           <button
+            className="toolbar__btn toolbar__btn--ai"
+            title="Trabajar conversando con la IA y el equipo: el chat pasa al centro y el diagrama queda como vista previa en vivo"
+            aria-pressed={aiMode}
+            onClick={toggleAiMode}
+          >
+            <Sparkles size={15} /> Modo IA
+          </button>
+          <button
             className="toolbar__btn toolbar__btn--accent"
             title="Simular y ejecutar endpoints REST en vivo en el navegador (Mock API Runner)"
             onClick={() => {
@@ -1506,7 +1681,7 @@ function AppInner() {
       )}
 
       <div className="app__body">
-        <ClassTreePanel nodes={nodes} onSelect={focusClass} />
+        {!aiMode && <ClassTreePanel nodes={nodes} onSelect={focusClass} />}
         <div className="canvas-wrapper">
           <ReactFlow
             nodes={nodes.map((n) => {
@@ -1542,6 +1717,7 @@ function AppInner() {
             onConnect={onConnect}
             onNodeDragStart={() => pushHistory()}
             onEdgeClick={(_, edge) => {
+              if (aiMode) return;
               pushHistory();
               setEditingEdgeId(edge.id);
             }}
@@ -1551,8 +1727,12 @@ function AppInner() {
                 prev.length === ids.length && prev.every((id, i) => id === ids[i]) ? prev : ids,
               );
             }}
-            onPaneContextMenu={handlePaneContextMenu}
-            onNodeContextMenu={handleNodeContextMenu}
+            onPaneContextMenu={aiMode ? undefined : handlePaneContextMenu}
+            onNodeContextMenu={aiMode ? undefined : handleNodeContextMenu}
+            nodesDraggable={!aiMode}
+            nodesConnectable={!aiMode}
+            elementsSelectable={!aiMode}
+            deleteKeyCode={aiMode ? null : undefined}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             snapToGrid={snapToGrid}
@@ -1562,14 +1742,22 @@ function AppInner() {
             <UmlMarkerDefs />
             <Background gap={20} />
             <Controls />
-            <MiniMap
-              style={{ backgroundColor: '#1e1e1e' }}
-              maskColor="rgba(0, 0, 0, 0.6)"
-              nodeColor="#4a5568"
-            />
+            {!aiMode && (
+              <MiniMap
+                style={{ backgroundColor: '#1e1e1e' }}
+                maskColor="rgba(0, 0, 0, 0.6)"
+                nodeColor="#4a5568"
+              />
+            )}
           </ReactFlow>
 
-          {nodes.length === 0 && (
+          {aiMode && (
+            <div className="ai-preview__label">
+              {nodes.length === 0 ? 'El diagrama aparecerá aquí' : 'Diagrama en vivo · solo lectura'}
+            </div>
+          )}
+
+          {nodes.length === 0 && !aiMode && (
             <CanvasEmptyState
               onAddClass={addClass}
               onOpenTemplates={() => setShowTemplates(true)}
@@ -1601,7 +1789,7 @@ function AppInner() {
             />
           )}
 
-          <UmlLegend />
+          {!aiMode && <UmlLegend />}
 
           {selectedNodeIds.length > 1 && (
             <div className="multi-select-bar">
@@ -1618,6 +1806,7 @@ function AppInner() {
         {editingClass && (
           <ClassInspector
             umlClass={editingClass}
+            authorship={authorship[editingClass.id]}
             onChange={updateClass}
             onClose={() => {
               releaseLock(editingClassId);
@@ -1640,6 +1829,9 @@ function AppInner() {
         {editingEdge && (
           <RelationInspector
             relation={editingEdge}
+            classes={nodes
+              .filter((n) => n.data?.umlClass)
+              .map((n) => ({ id: n.id, name: n.data.umlClass.name as string }))}
             onChange={updateEdgeRelation}
             onClose={() => setEditingEdgeId(null)}
             onDelete={() => deleteRelation(editingEdge.id)}
@@ -1653,20 +1845,30 @@ function AppInner() {
           />
         )}
 
-        <ChatPanel model={buildModel()} onApplyOperations={applyOperations} />
+        <ChatPanel
+          key={diagramId ?? 'new'}
+          diagramId={diagramId}
+          currentUser={user}
+          initialAiCanEdit={aiCanEditCanvas}
+          aiMode={aiMode}
+          onEnsureSaved={() => saveDiagram(true)}
+          onApplyAiOperations={applyAiOperations}
+        />
       </div>
 
-      <StatusBar
-        model={buildModel()}
-        connected={connected}
-        activeUsersCount={collaboratorCount}
-        lastSavedAt={lastSavedAt}
-        viewMode={viewMode}
-        onOpenMetrics={() => setShowMetrics(true)}
-        onOpenRunnerApi={() => setShowMockApi(true)}
-        onOpenCommandPalette={() => setShowCommandPalette(true)}
-        onOpenShortcuts={() => setShowShortcuts(true)}
-      />
+      {!aiMode && (
+        <StatusBar
+          model={buildModel()}
+          connected={connected}
+          activeUsersCount={collaboratorCount}
+          lastSavedAt={lastSavedAt}
+          viewMode={viewMode}
+          onOpenMetrics={() => setShowMetrics(true)}
+          onOpenRunnerApi={() => setShowMockApi(true)}
+          onOpenCommandPalette={() => setShowCommandPalette(true)}
+          onOpenShortcuts={() => setShowShortcuts(true)}
+        />
+      )}
 
       {showTour && <Tour steps={TOUR_STEPS} onFinish={finishTour} />}
       {showDiagramsList && (
@@ -1677,6 +1879,17 @@ function AppInner() {
       )}
       {showTemplates && (
         <TemplatesPanel onApply={applyTemplate} onClose={() => setShowTemplates(false)} />
+      )}
+      {showVersions && diagramId && (
+        <VersionsPanel
+          diagramId={diagramId}
+          onBeforeRestore={() => saveDiagram(true)}
+          onRestored={async (n) => {
+            await loadDiagram(diagramId);
+            toast.success(`Se restauró la versión ${n}; el estado anterior quedó como otra versión`, 'Versiones');
+          }}
+          onClose={() => setShowVersions(false)}
+        />
       )}
       {showHistory && diagramId && (
         <HistoryPanel diagramId={diagramId} onClose={() => setShowHistory(false)} />

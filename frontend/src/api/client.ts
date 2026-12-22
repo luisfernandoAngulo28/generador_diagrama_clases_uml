@@ -2,6 +2,7 @@ import axios from 'axios';
 import type { Diagram, EditDiagramResult, UmlModel, ValidationResult } from '../types/uml';
 import type { AuthResult, UpdateProfileDto } from '../types/auth';
 import type { DiagramHistoryEntry } from '../types/history';
+import type { DiagramVersion } from '../types/version';
 import type { Attachment } from '../types/attachment';
 
 export const AUTH_TOKEN_KEY = 'case-tool.auth-token';
@@ -49,6 +50,17 @@ export async function loginUser(email: string, password: string): Promise<AuthRe
   return data;
 }
 
+/** Client ID público de Google, o null si el login con Google no está configurado. */
+export async function fetchGoogleClientId(): Promise<string | null> {
+  const { data } = await api.get<{ clientId: string | null }>('/auth/google/config');
+  return data.clientId ?? null;
+}
+
+export async function loginWithGoogle(credential: string): Promise<AuthResult> {
+  const { data } = await api.post<AuthResult>('/auth/google', { credential });
+  return data;
+}
+
 export async function updateUserProfile(dto: UpdateProfileDto): Promise<AuthResult> {
   const { data } = await api.patch<AuthResult>('/auth/profile', dto);
   return data;
@@ -66,6 +78,17 @@ export async function getDiagram(id: string): Promise<Diagram> {
 
 export async function getDiagramHistory(id: string): Promise<DiagramHistoryEntry[]> {
   const { data } = await api.get<DiagramHistoryEntry[]>(`/diagrams/${id}/history`);
+  return data;
+}
+
+export async function listDiagramVersions(id: string): Promise<DiagramVersion[]> {
+  const { data } = await api.get<DiagramVersion[]>(`/diagrams/${id}/versions`);
+  return data;
+}
+
+/** Restores an earlier version; the server records it as a new version. */
+export async function restoreDiagramVersion(id: string, versionId: string): Promise<Diagram> {
+  const { data } = await api.post<Diagram>(`/diagrams/${id}/versions/${versionId}/restore`);
   return data;
 }
 
@@ -104,10 +127,12 @@ export async function updateDiagram(
   id: string,
   name: string,
   model: UmlModel,
+  source: 'MANUAL' | 'AI' = 'MANUAL',
 ): Promise<Diagram> {
   const { data } = await api.patch<Diagram>(`/diagrams/${id}`, {
     name,
     model,
+    source,
   });
   return data;
 }

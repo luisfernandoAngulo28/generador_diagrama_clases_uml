@@ -20,6 +20,11 @@ export function validateOperations(result: EditDiagramResult, model: UmlModel): 
   for (const op of result.operations) {
     switch (op.op) {
       case 'CREATE_CLASS':
+        if (knowsClass(op.name)) {
+          // Small models sometimes "re-create" a class they were only asked about.
+          dropped.push(`CREATE_CLASS "${op.name}" (esa clase ya existe)`);
+          break;
+        }
         known.add(op.name);
         kept.push(op);
         break;
@@ -27,10 +32,20 @@ export function validateOperations(result: EditDiagramResult, model: UmlModel): 
       case 'RENAME_CLASS':
       case 'ADD_ATTRIBUTE':
       case 'REMOVE_ATTRIBUTE':
-        if (knowsClass(op.className)) {
-          kept.push(op);
-        } else {
+        if (!knowsClass(op.className)) {
           dropped.push(`${op.op} sobre "${op.className}" (esa clase no existe)`);
+          break;
+        }
+        kept.push(op);
+        // Later operations of the same batch refer to the class by its new
+        // name ("renombra NuevaClase a Cliente y agrégale email"), so the
+        // set of known names must follow renames and deletions — the
+        // frontend applies the batch in order the same way.
+        if (op.op === 'RENAME_CLASS') {
+          known.delete(op.className);
+          known.add(op.newName);
+        } else if (op.op === 'DELETE_CLASS') {
+          known.delete(op.className);
         }
         break;
       case 'CREATE_RELATION':
@@ -49,10 +64,10 @@ export function validateOperations(result: EditDiagramResult, model: UmlModel): 
     }
   }
 
-  if (dropped.length === 0) {
-    return result;
-  }
+  return dropped.length ? { ...result, operations: kept, droppedOperations: dropped } : result;
+}
 
-  const warning = `\n\n(Se descartaron ${dropped.length} operación(es) inválida(s) propuestas por el modelo: ${dropped.join('; ')}.)`;
-  return { reply: `${result.reply}${warning}`, operations: kept };
+/** For the person who asked for those changes; a plain question doesn't need to hear about them. */
+export function droppedOperationsNote(dropped: string[]): string {
+  return `(No pude aplicar ${dropped.length} cambio(s): ${dropped.join('; ')}.)`;
 }

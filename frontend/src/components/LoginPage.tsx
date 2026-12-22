@@ -2,6 +2,7 @@ import { useState } from 'react';
 import axios from 'axios';
 import { LogIn, UserPlus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (axios.isAxiosError(err)) {
@@ -13,7 +14,7 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 }
 
 export function LoginPage() {
-  const { login, register, loading } = useAuth();
+  const { login, register, googleLogin, loading } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -95,6 +96,19 @@ export function LoginPage() {
               ? 'Iniciar sesión'
               : 'Crear cuenta'}
         </button>
+
+        <GoogleSignInButton
+          mode={mode}
+          onError={setError}
+          onCredential={async (credential) => {
+            setError(null);
+            try {
+              await googleLogin(credential);
+            } catch (err) {
+              setError(extractErrorMessage(err, 'No se pudo entrar con Google.'));
+            }
+          }}
+        />
 
         <button
           type="button"
