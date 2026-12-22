@@ -2,7 +2,7 @@ import type { DiagramOperation } from './uml';
 
 export type AiProviderUsed = 'OLLAMA_LOCAL' | 'GEMINI_CLOUD';
 /** Why Gemini answered instead of the local model (see the backend chat schema). */
-export type AiProviderReason = 'PROJECT' | 'FALLBACK' | 'CLOUD_PRIMARY' | 'IMAGE';
+export type AiProviderReason = 'PROJECT' | 'FALLBACK' | 'CLOUD_PRIMARY' | 'IMAGE' | 'ASSIST';
 
 export interface ChatActor {
   userId: string;

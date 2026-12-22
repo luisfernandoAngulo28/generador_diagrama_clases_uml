@@ -76,10 +76,11 @@ export class HybridAiProvider {
     // The local text model cannot see images: an image question goes to the cloud only.
     const chain = options.image
       ? this.cloudOnlyChain()
-      : options.heavy
+      : options.heavy || options.preferCloud
         ? this.visionChain()
         : this.textChain();
     let lastError: unknown;
+    let weakAnswer: (EditDiagramResult & { providerUsed: AiProviderId }) | undefined;
 
     for (const [index, member] of chain.entries()) {
       const timeoutMs = options.heavy && member === this.local && this.options.mode === 'hybrid'
@@ -91,13 +92,20 @@ export class HybridAiProvider {
               member.provider.editDiagram(message, model, { ...options, signal }),
             )
           : await member.provider.editDiagram(message, model, options);
-        return { ...result, providerUsed: member.provider.id };
+        const answer = { ...result, providerUsed: member.provider.id };
+        if (member === this.local && chain[index + 1] && options.isGoodEnough?.(result) === false) {
+          this.logger.log('Ollama respondió sin hacer lo pedido → se consulta a Gemini');
+          weakAnswer = answer;
+          continue;
+        }
+        return weakAnswer ? { ...answer, localGaveUp: true } : answer;
       } catch (err) {
         lastError = err;
         this.onFailure(member, err, chain[index + 1]);
       }
     }
 
+    if (weakAnswer) return weakAnswer;
     throw this.noProviderError(lastError);
   }
 

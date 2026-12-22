@@ -85,6 +85,12 @@ const CLOUD_BADGES: Record<AiProviderReason, ProviderBadge> = {
     className: 'chat-badge--cloud',
     title: 'La IA local no respondió a tiempo: respondió Gemini como respaldo.',
   },
+  ASSIST: {
+    label: '☁️ Gemini · apoyo a la IA local',
+    className: 'chat-badge--cloud',
+    title:
+      'El pedido dependía de la conversación anterior o la IA local no logró hacerlo: lo completó Gemini.',
+  },
   IMAGE: {
     label: '☁️ Gemini · imagen → texto',
     className: 'chat-badge--cloud',

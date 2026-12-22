@@ -22,7 +22,7 @@ const CHANGE_VERBS = [
   'hereda', 'heredar', 'aplica', 'aplicar', 'haz', 'hacer', 'implementa', 'implementar', 'completa', 'completar',
   'construye', 'construir', 'arma', 'armar', 'modela', 'modelar', 'disena', 'disenar', 'dibuja', 'dibujar',
   'desarrolla', 'desarrollar', 'procede', 'proceder', 'corrige', 'corregir', 'arregla', 'arreglar', 'mejora', 'mejorar',
-  'avanza', 'avanzar', 'avancemos', 'empieza', 'empecemos', 'comienza', 'comencemos',
+  'avanza', 'avanzar', 'avancemos', 'empieza', 'empecemos', 'comienza', 'comencemos', 'continua', 'continuar', 'continuemos', 'prosigue', 'proseguir',
 ];
 
 const PRONOUNS = '(?:me|nos|se|le|les|lo|la|los|las)?(?:lo|la|los|las)?';
@@ -158,6 +158,49 @@ export function isBareConfirmation(message: string): boolean {
   return BARE_CONFIRMATION.test(plain(message));
 }
 
+const ASKING =
+  /[?¿]|^(?:y\s+)?(?:que|como|cual|cuales|quien|quienes|cuando|cuanto|cuantos|cuantas|donde|por\s*que|explica\p{L}*|dime|define|hay)(?!\p{L})/iu;
+
+/** "no la veo", "no aparece", "no hiciste nada": the change asked for before never reached the canvas. */
+const NOT_DONE =
+  /(?:^|[^\p{L}])(?:no|ni)\s+(?:(?:me|se|la|lo|las|los|le|hay|esta|estan)\s+)*(?:veo|ves|vemos|aparece|aparecen|aparecio|hiciste|hizo|hace|haces|creaste|creo|agregaste|agrego|cambiaste|cambio|muestra|salio|sale|funciona|funciono|nada|esta|estan)(?!\p{L})/iu;
+
+/** Talk that must never be read as "go on with what I asked": greetings, thanks, second thoughts. */
+const NOT_A_FOLLOW_UP =
+  /^(?:no(?!\p{L})|hola+|holis+|buen[oa]s\s|gracias|muchas gracias|cancela|deja|dejalo|olvida|olvidalo|espera|mejor no|todavia no|aun no)|(?:^|[^\p{L}])(?:gracias|(?:no|sin)\s+(?:lo\s+)?(?:entiendo|entender|se))(?!\p{L})/iu;
+
+/** "continua con el sistema", "sigue", "termina el diagrama". */
+const GO_ON =
+  /^(?:(?:si|ok|ya|dale|bueno|por\s*favor|porfa)[\s,.!]+)*(?:continua|continuar|continuemos|prosigue|avanza|avancemos|sigue|sigamos|termina\p{L}{0,3}|completa\p{L}{0,3}|empieza|comienza)(?!\p{L})/iu;
+
+/** The order points at something said before: "hacelo", "si crealo", "agregalos porfavor". */
+const POINTS_BACK =
+  /(?:^|[^\p{L}])(?:haz|hace|crea|agrega|anade|pon|coloca|aplica|realiza|genera|completa|arma)(?:me|nos)?(?:lo|la|los|las)(?!\p{L})/iu;
+const NAMES_THE_CHANGE = /(?:^|[^\p{L}])(?:clases?|atributos?|relacion(?:es)?|campos?)(?!\p{L})/iu;
+
+/**
+ * The message only makes sense with what was said before ("continúa con el
+ * sistema", "nombre precio hacelo porfavor", "no la veo").
+ */
+export function dependsOnConversation(message: string): boolean {
+  const text = plain(message);
+  if (NOT_DONE.test(text)) return true;
+  if (ASKING.test(text)) return false;
+  return (
+    isBareConfirmation(message) || GO_ON.test(text) || (POINTS_BACK.test(text) && !NAMES_THE_CHANGE.test(text))
+  );
+}
+
+/**
+ * With a request still pending, anything the person says that is not a question,
+ * a greeting or a change of mind adds to it: "nombre y precio", "una de compra y venta".
+ */
+export function continuesPendingRequest(message: string): boolean {
+  if (dependsOnConversation(message)) return true;
+  const text = plain(message);
+  return !ASKING.test(text) && !NOT_A_FOLLOW_UP.test(text) && !isExplicitChangeRequest(message);
+}
+
 export interface ThreadMessage {
   isAiResponse: boolean;
   text: string;
@@ -165,16 +208,21 @@ export interface ThreadMessage {
 }
 
 /**
- * What a "sí, hazlo" confirms: the person's last real request, if it asked for
- * a change and nothing was applied since. Undefined when there is nothing
- * pending (then the confirmation answers the moderator's own last proposal).
+ * The person's last real request, if it asked for a change and nothing was
+ * applied since, plus the details given afterwards. Undefined when nothing is
+ * pending (then a "sí, hazlo" answers the moderator's own last proposal).
  */
 export function pendingRequest(thread: ThreadMessage[]): string | undefined {
+  const details: string[] = [];
   for (const message of [...thread].reverse()) {
     if (message.isAiResponse) {
       if (message.appliedOperationsCount > 0) return undefined;
+    } else if (isExplicitChangeRequest(message.text) && !dependsOnConversation(message.text)) {
+      return [message.text, ...details.map((d) => `(Detalle posterior: «${d}»)`)].join('\n');
+    } else if (!continuesPendingRequest(message.text)) {
+      return undefined;
     } else if (!isBareConfirmation(message.text)) {
-      return isExplicitChangeRequest(message.text) ? message.text : undefined;
+      details.unshift(message.text);
     }
   }
   return undefined;

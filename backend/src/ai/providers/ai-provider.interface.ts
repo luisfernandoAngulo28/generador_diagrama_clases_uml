@@ -18,6 +18,13 @@ export interface AiCallOptions {
    * and time, so the hybrid engine tries the cloud first and waits longer locally.
    */
   heavy?: boolean;
+  /** The message depends on the conversation: cloud first, whatever the configured order. */
+  preferCloud?: boolean;
+  /**
+   * Judges the local model's answer when it goes first. If false, the cloud is
+   * asked too; the local answer is only kept when the cloud can't answer.
+   */
+  isGoodEnough?: (result: EditDiagramResult) => boolean;
   /** Lets the caller cancel a slow request (HybridAiProvider's timeout). */
   signal?: AbortSignal;
   /**

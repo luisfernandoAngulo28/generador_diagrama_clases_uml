@@ -6,9 +6,10 @@ export type AiProviderUsed = 'OLLAMA_LOCAL' | 'GEMINI_CLOUD';
  * Why Gemini answered instead of the local model (shown in the chat badge):
  * PROJECT = a whole project, too much for the local model; FALLBACK = Ollama did not
  * answer in time; CLOUD_PRIMARY = this server runs Gemini first (AWS has no local model);
- * IMAGE = the question had an image attached (image → text, only Gemini reads images).
+ * IMAGE = the question had an image attached (image → text, only Gemini reads images);
+ * ASSIST = local first, but the message depended on the conversation or the local model did not do it.
  */
-export type AiProviderReason = 'PROJECT' | 'FALLBACK' | 'CLOUD_PRIMARY' | 'IMAGE';
+export type AiProviderReason = 'PROJECT' | 'FALLBACK' | 'CLOUD_PRIMARY' | 'IMAGE' | 'ASSIST';
 
 /**
  * Public group chat of a diagram's room (2do Parcial): every participant
@@ -43,7 +44,7 @@ export class GroupChatMessageDocument {
   @Prop({ type: String, enum: ['OLLAMA_LOCAL', 'GEMINI_CLOUD'] })
   providerUsed?: AiProviderUsed;
 
-  @Prop({ type: String, enum: ['PROJECT', 'FALLBACK', 'CLOUD_PRIMARY', 'IMAGE'] })
+  @Prop({ type: String, enum: ['PROJECT', 'FALLBACK', 'CLOUD_PRIMARY', 'IMAGE', 'ASSIST'] })
   providerReason?: AiProviderReason;
 
   @Prop({ type: Date, default: () => new Date() })

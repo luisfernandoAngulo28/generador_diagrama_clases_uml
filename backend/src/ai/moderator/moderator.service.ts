@@ -15,10 +15,17 @@ import type { JwtPayload } from '../../auth/auth.service.js';
 import { AiService } from '../ai.service.js';
 import type { ChatImage } from '../providers/ai-provider.interface.js';
 import { applyCanvasPolicy } from './canvas-policy.js';
-import { classifyRequest, isBareConfirmation, isExplicitChangeRequest, pendingRequest } from './intent.js';
+import {
+  classifyRequest,
+  continuesPendingRequest,
+  dependsOnConversation,
+  isExplicitChangeRequest,
+  pendingRequest,
+} from './intent.js';
 import { droppedOperationsNote } from '../validate-operations.js';
 import { validateModel } from '../../diagrams/validation.util.js';
-import type { DiagramOperation } from '../operations.types.js';
+import type { DiagramOperation, EditDiagramResult } from '../operations.types.js';
+import type { RequestKind } from './intent.js';
 import {
   LITE_STATIC,
   buildModeratorLitePrompt,
@@ -29,7 +36,9 @@ import {
 
 const ACTIVITY_WINDOW = 25;
 const ROOM_CHAT_WINDOW = 8;
-const ASKER_THREAD_WINDOW = 8;
+const ASKER_THREAD_WINDOW = 12;
+/** A request left without effect stops being "pending" after this long. */
+const PENDING_WINDOW_MS = 30 * 60_000;
 
 export const AI_ACTOR: Actor = { userId: 'ai', userName: 'Moderador IA', type: 'AI' };
 
@@ -139,11 +148,14 @@ export class ModeratorService implements OnModuleInit {
     ]);
 
     askerThread.reverse();
-    // "sí, hazlo" alone says nothing about what to do: bring back the request that is still pending.
-    const pending = isBareConfirmation(ownText)
-      ? pendingRequest(askerThread.map((m) => ({ ...m, text: stripAiMention(m.text) })))
+    // "sí, hazlo", "nombre y precio", "no la veo": on their own they don't say what to do, so
+    // bring back the request that never reached the canvas.
+    const recent = askerThread.filter((m) => Date.now() - new Date(m.timestamp).getTime() < PENDING_WINDOW_MS);
+    const pending = continuesPendingRequest(ownText)
+      ? pendingRequest(recent.map((m) => ({ ...m, text: stripAiMention(m.text) })))
       : undefined;
-    const text = pending ? `${pending}\n(Confirmado: «${ownText}». Aplícalo ahora.)` : ownText;
+    const text = pending ? `${pending}\n(Ahora dice: «${ownText}». Todavía no se aplicó: aplícalo ahora.)` : ownText;
+    const needsContext = !!pending || dependsOnConversation(ownText);
 
     const requestKind = classifyRequest(pending ?? ownText);
     const findings =
@@ -169,6 +181,10 @@ export class ModeratorService implements OnModuleInit {
       systemPrompt: buildModeratorPrompt(promptContext),
       localSystemPrompt: buildModeratorLitePrompt(promptContext),
       heavy: requestKind === 'PROJECT',
+      // The 1.5B local model loses the thread: these go to the cloud first.
+      preferCloud: needsContext,
+      // A change request answered with words only is not an answer: let the cloud try.
+      isGoodEnough: (r) => fulfillsRequest(requestKind, text, r),
       ...(image ? { image } : {}),
     });
 
@@ -189,12 +205,14 @@ export class ModeratorService implements OnModuleInit {
         ? [...allowed, { op: 'AUTO_LAYOUT' as const }]
         : allowed;
     // Don't let the answer claim changes that were not applied.
+    const answerText = rewriteReply ? rewriteReply(result.reply, asker.userName) : result.reply;
     const reply = [
-      rewriteReply ? rewriteReply(result.reply, asker.userName) : result.reply,
+      answerText,
       ...(requestKind === 'REVIEW' ? [validatorSummary(findings)] : []),
       ...(result.droppedOperations && isExplicitChangeRequest(text)
         ? [droppedOperationsNote(result.droppedOperations)]
         : []),
+      ...(diagram.aiCanEditCanvas && claimsWithoutChanges(requestKind, answerText, result) ? [NOTHING_CHANGED] : []),
     ].join('\n\n');
 
     const answer = await this.chatModel.create({
@@ -211,12 +229,34 @@ export class ModeratorService implements OnModuleInit {
             result.providerUsed,
             requestKind === 'PROJECT',
             this.aiService.isLocalFirst(),
+            needsContext || !!result.localGaveUp,
           ),
       timestamp: new Date(),
     });
 
     return { answer: toChatMessage(answer.toObject()), operations };
   }
+}
+
+const NOTHING_CHANGED =
+  '(No cambié nada en el lienzo. Dime qué clase o relación quieres, por ejemplo: «agrega la clase Producto con nombre y precio».)';
+
+/** Did the answer do what was asked? Only meaningful when the person asked for a change. */
+export function fulfillsRequest(kind: RequestKind, text: string, result: EditDiagramResult): boolean {
+  if (kind !== 'CHANGE' && kind !== 'PROJECT') return true;
+  if (!result.operations.length || result.droppedOperations?.length) return false;
+  const wantsRelation = /relaci[oó]n|con[eé]cta|v[ií]ncula|as[oó]cia/i.test(text);
+  return !wantsRelation || result.operations.some((op) => op.op === 'CREATE_RELATION' || op.op === 'DELETE_RELATION');
+}
+
+/** "aquí tienes la clase…" with no operation behind it. A question back to the person is fine. */
+function claimsWithoutChanges(kind: RequestKind, reply: string, result: EditDiagramResult): boolean {
+  return (
+    (kind === 'CHANGE' || kind === 'PROJECT') &&
+    !result.operations.length &&
+    !result.droppedOperations?.length &&
+    !reply.includes('?')
+  );
 }
 
 function describeFindings(model: UmlModel): string[] {
@@ -269,10 +309,12 @@ export function providerReason(
   used: ChatMessage['providerUsed'],
   isProject: boolean,
   localFirst: boolean,
+  assisted = false,
 ): AiProviderReason | undefined {
   if (used !== 'GEMINI_CLOUD') return undefined;
   if (isProject) return 'PROJECT';
-  return localFirst ? 'FALLBACK' : 'CLOUD_PRIMARY';
+  if (!localFirst) return 'CLOUD_PRIMARY';
+  return assisted ? 'ASSIST' : 'FALLBACK';
 }
 
 function toChatMessage(m: GroupChatMessageDocument & { _id: unknown }): ChatMessage {

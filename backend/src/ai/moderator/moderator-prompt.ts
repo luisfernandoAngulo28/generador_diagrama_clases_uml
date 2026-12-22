@@ -55,12 +55,16 @@ Modela el sistema COMPLETO de una sola vez en "operations", sin pedir confirmaci
 - de 4 a 8 clases del dominio (si piden una cantidad exacta, que el diagrama termine con esa cantidad), cada una con "id" Long isPrimaryKey true y sus atributos con tipos Java;
 - todas las relaciones entre ellas, con el tipo correcto;
 - no vuelvas a crear las clases que ya existen: reutilízalas en las relaciones;
+- NUNCA elimines clases que no te pidieron eliminar;
 - cumple también lo demás que pida el mismo mensaje (por ejemplo, eliminar una clase).
 Está permitido y es lo que se espera: no digas que son demasiadas clases ni propongas ir por partes.
 En "reply" resume en pocas líneas qué clases creaste y por qué.`;
 
 const CHANGE_REQUEST = `## Cambio solicitado
 Este mensaje PIDE un cambio en el lienzo: hazlo ahora en "operations", sin pedir confirmación.
+- Si el mensaje continúa algo anterior ("hazlo", "continúa", "nombre y precio"), búscalo en el hilo individual y complétalo.
+- "NuevaClase" es solo el nombre provisional de una clase recién creada: no la tomes como tema del sistema. Puedes renombrarla si encaja.
+- NUNCA elimines una clase, atributo o relación que no te pidieron eliminar.
 - Si faltan detalles (qué clases relacionar, qué tipo, qué atributos), elige lo más razonable para el dominio y dilo en "reply".
 - Si el nombre tiene un error de tipeo o de mayúsculas y se parece a una sola clase existente, usa esa clase.
 - Si piden eliminar algo, elimínalo: puedes advertir la consecuencia en "reply", pero no te niegues.
@@ -74,6 +78,10 @@ const LITE_READ_ONLY = '\nEste mensaje NO pide cambios: "operations" debe quedar
 const LITE_PROJECT =
   '\nPiden un PROYECTO COMPLETO: en "operations" crea de 4 a 8 clases con id Long isPrimaryKey true y atributos, y todas sus relaciones. No crees las que ya existen.\n';
 
+const LITE_CHANGE =
+  '\nEste mensaje PIDE un cambio: escríbelo en "operations" AHORA, sin preguntar ni pedir permiso. Si no dicen los atributos, pon id Long isPrimaryKey true y 2 o 3 típicos de esa clase. ' +
+  'Usa solo clases del diagrama o las que crees aquí. Para ordenar: {"op":"AUTO_LAYOUT"}. No escribas operaciones dentro de "reply".\n';
+
 /** Extra instructions for the compact prompt; goes after the cached prefix. */
 function liteRequestNote(ctx: ModeratorContext): string {
   if (ctx.requestKind === 'PROJECT') return LITE_PROJECT;
@@ -81,6 +89,7 @@ function liteRequestNote(ctx: ModeratorContext): string {
     const findings = ctx.validationFindings ?? [];
     return `\nPiden una REVISIÓN. Validador del servidor: ${findings.length ? findings.join(' | ') : 'sin problemas'}. Explícalo en "reply"; "operations" debe quedar [].\n`;
   }
+  if (ctx.requestKind === 'CHANGE') return LITE_CHANGE;
   return ctx.requestKind === 'QUESTION' ? LITE_READ_ONLY : '';
 }
 

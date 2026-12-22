@@ -65,9 +65,14 @@ export class AiService {
   async editDiagram(
     message: string,
     model: UmlModel,
-    prompts: Pick<AiCallOptions, 'systemPrompt' | 'localSystemPrompt' | 'heavy' | 'image'> = {},
+    prompts: Pick<AiCallOptions, 'systemPrompt' | 'localSystemPrompt' | 'heavy' | 'image' | 'preferCloud' | 'isGoodEnough'> = {},
   ): Promise<EditDiagramResult> {
-    const result = await this.engine.editDiagram(message, model, prompts);
+    const { isGoodEnough } = prompts;
+    const result = await this.engine.editDiagram(message, model, {
+      ...prompts,
+      // Judged on what would really reach the canvas, not on what the model wrote.
+      ...(isGoodEnough ? { isGoodEnough: (r: EditDiagramResult) => isGoodEnough(validateOperations(r, model)) } : {}),
+    });
     return { ...validateOperations(result, model), providerUsed: result.providerUsed };
   }
 

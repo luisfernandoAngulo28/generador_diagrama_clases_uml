@@ -239,3 +239,24 @@ describe('HybridAiProvider — pregunta con imagen en el chat', () => {
     expect(local.calls).toBe(0);
   });
 });
+
+describe('HybridAiProvider — respuesta local insuficiente', () => {
+  const isGoodEnough = (r: { reply: string }) => r.reply !== 'local';
+
+  it('asks the cloud when the local answer did not do the job', async () => {
+    const engine = new HybridAiProvider({ provider: fakeProvider('OLLAMA_LOCAL', ok('local')) }, { provider: fakeProvider('GEMINI_CLOUD', ok('cloud')) }, OPTS);
+    expect(await engine.editDiagram('agrega', MODEL, { isGoodEnough })).toMatchObject({ reply: 'cloud', localGaveUp: true });
+  });
+
+  it('keeps the local answer without internet', async () => {
+    const engine = new HybridAiProvider({ provider: fakeProvider('OLLAMA_LOCAL', ok('local')) }, { provider: fakeProvider('GEMINI_CLOUD', fail('offline')) }, OPTS);
+    expect(await engine.editDiagram('agrega', MODEL, { isGoodEnough })).toMatchObject({ reply: 'local', providerUsed: 'OLLAMA_LOCAL' });
+  });
+
+  it('goes to the cloud first when the message depends on the conversation', async () => {
+    const local = fakeProvider('OLLAMA_LOCAL', ok('local'));
+    const engine = new HybridAiProvider({ provider: local }, { provider: fakeProvider('GEMINI_CLOUD', ok('cloud')) }, OPTS);
+    expect(await engine.editDiagram('hazlo', MODEL, { preferCloud: true })).toMatchObject({ reply: 'cloud' });
+    expect(local.calls).toBe(0);
+  });
+});

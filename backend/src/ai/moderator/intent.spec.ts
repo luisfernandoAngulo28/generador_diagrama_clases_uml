@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRequest, isBareConfirmation, isExplicitChangeRequest, pendingRequest } from './intent.js';
+import { classifyRequest, continuesPendingRequest, dependsOnConversation, isBareConfirmation, isExplicitChangeRequest, pendingRequest } from './intent.js';
 
 describe('isExplicitChangeRequest', () => {
   it.each([
@@ -127,5 +127,45 @@ describe('confirmations', () => {
     expect(pendingRequest([user('agrega la clase Pago'), ai(1)])).toBeUndefined();
     expect(pendingRequest([user('¿Qué es una herencia?'), ai(0)])).toBeUndefined();
     expect(pendingRequest([])).toBeUndefined();
+  });
+});
+
+describe('following the conversation (local chat of 22/12/2026)', () => {
+  const user = (text: string) => ({ isAiResponse: false, text, appliedOperationsCount: 0 });
+  const ai = (appliedOperationsCount: number) => ({ isAiResponse: true, text: '…', appliedOperationsCount });
+  const SYSTEM = 'holaa  hagamos un sistema sencillo de compra y venta';
+
+  it.each(['continua con el sistema', 'si continua', 'si crealo porfavor', 'si agregalo porfavor me ayudas', 'nombre precio hacelo porfavor', 'no la veo', 'no hiciste nada', 'no se creo'])(
+    'depends on what was said before: %s',
+    (msg) => {
+      expect(dependsOnConversation(msg)).toBe(true);
+    },
+  );
+
+  it.each(['agrega la clase Pago', 'agregale los atributos nombre y precio a Producto', '¿Qué es una herencia?', 'gracias', 'realiza un sistema de ventas'])(
+    'stands on its own: %s',
+    (msg) => {
+      expect(dependsOnConversation(msg)).toBe(false);
+    },
+  );
+
+  it('keeps the request alive with the details given later', () => {
+    const detail = 'si una de compra y venta porfavor con los atributos sencillos porfavor';
+    expect(continuesPendingRequest(detail)).toBe(true);
+    const pending = pendingRequest([user(SYSTEM), ai(0), user('si'), ai(0), user(detail), ai(0), user('no la veo'), ai(0)]);
+    expect(pending).toContain(SYSTEM);
+    expect(pending).toContain(detail);
+    expect(classifyRequest(pending!)).toBe('PROJECT');
+  });
+
+  it.each(['gracias', 'hola', 'no', 'mejor no', 'espera', 'no entiendo', '¿qué es una clase?', 'Sigo sin entender la herencia', 'elimina la clase Pago'])(
+    'does not reopen a pending request: %s',
+    (msg) => {
+      expect(continuesPendingRequest(msg)).toBe(false);
+    },
+  );
+
+  it('forgets it once something was applied', () => {
+    expect(pendingRequest([user(SYSTEM), ai(7), user('continua'), ai(0)])).toBeUndefined();
   });
 });

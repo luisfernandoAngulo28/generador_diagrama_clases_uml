@@ -5,6 +5,7 @@ import type { UmlModel } from '../../diagrams/uml.types.js';
 import type { EditDiagramResult } from '../operations.types.js';
 import { EDIT_SYSTEM_PROMPT, VISION_SYSTEM_PROMPT, stripJsonFences } from '../prompts.js';
 import type { AiCallOptions, AiProvider } from './ai-provider.interface.js';
+import { firstAnswer } from './first-answer.js';
 
 function isTransientGeminiError(err: unknown): boolean {
   const status = (err as { status?: number } | undefined)?.status;
@@ -13,25 +14,11 @@ function isTransientGeminiError(err: unknown): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/**
- * Gemini a veces devuelve 503 "high demand" por unos segundos (observado
- * en vivo el 2026-09-20, ver docs/Checklist_Examen_Final.md). Reintenta
- * un par de veces con backoff corto antes de darlo por fallido, para que
- * un bache momentaneo de Google no tumbe la demo.
- */
-async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
-  let lastErr: unknown;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (!isTransientGeminiError(err) || i === attempts - 1) throw err;
-      await sleep(800 * (i + 1));
-    }
-  }
-  throw lastErr;
-}
+/** How long the main model gets before the light one is asked too. */
+const HEDGE_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 60_000;
+/** Pauses before asking every model again after a 503/429 ("high demand" lasts seconds). */
+const RETRY_PAUSES_MS = [1_000, 3_000];
 
 @Injectable()
 export class GeminiProvider implements AiProvider {
@@ -56,20 +43,23 @@ export class GeminiProvider implements AiProvider {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     contents: any,
   ): Promise<string> {
-    const candidates = this.getCandidateModels();
+    const attempts = this.getCandidateModels().map((model) => async () => {
+      const genModel = this.client.getGenerativeModel(
+        { model, systemInstruction },
+        { timeout: REQUEST_TIMEOUT_MS },
+      );
+      const result = await genModel.generateContent(contents);
+      return result.response.text();
+    });
     let lastError: unknown;
 
-    for (const modelCandidate of candidates) {
+    for (const pause of [0, ...RETRY_PAUSES_MS]) {
+      if (pause) await sleep(pause);
       try {
-        const genModel = this.client.getGenerativeModel({
-          model: modelCandidate,
-          systemInstruction,
-        });
-        const result = await withRetry(() => genModel.generateContent(contents));
-        return result.response.text();
+        return await firstAnswer(attempts, HEDGE_MS);
       } catch (err) {
         lastError = err;
-        continue;
+        if (!isTransientGeminiError(err)) break;
       }
     }
 
