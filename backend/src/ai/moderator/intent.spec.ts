@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyRequest, isExplicitChangeRequest } from './intent.js';
+import { classifyRequest, isBareConfirmation, isExplicitChangeRequest, pendingRequest } from './intent.js';
 
 describe('isExplicitChangeRequest', () => {
   it.each([
@@ -17,6 +17,14 @@ describe('isExplicitChangeRequest', () => {
     'si, adelante',
     'dale',
     'Ok, perfecto',
+    // Real messages of the production chat (20-22/12/2026) that were wrongly discarded.
+    'realiza una clase cliente con sus atributos',
+    'borrame todas las clases',
+    'colocale su relaciones correctas',
+    'agregame todo lo que sea necesario',
+    'haceme una clase Venta',
+    'holaa realiza la clase Pedido',
+    'anade su relacion',
   ])('detects a change request: %s', (msg) => {
     expect(isExplicitChangeRequest(msg)).toBe(true);
   });
@@ -29,6 +37,10 @@ describe('isExplicitChangeRequest', () => {
     'Explícame la diferencia entre agregación y composición',
     'si quito la clase Pago, ¿qué relaciones se pierden?',
     'Sigo sin entender la herencia',
+    '¿Un cliente realiza muchos pedidos?',
+    '¿Qué hace la clase Pedido?',
+    '¿Quién agregó el atributo total?',
+    'no',
   ])('treats as a question: %s', (msg) => {
     expect(isExplicitChangeRequest(msg)).toBe(false);
   });
@@ -40,6 +52,13 @@ describe('classifyRequest', () => {
     'Crea el diagrama de clases completo para un sistema de biblioteca',
     'hazme un proyecto de ventas',
     'Modela un sistema de hospital',
+    'haceme un sistema completo',
+    'Realiza un sistema de ventas con 10 clases',
+    'realiza un diagrama de sistema de colegio',
+    'realiza un sistema de venta y elimina la clase NuevaClase',
+    'agregame todo lo que sea necesario para que sean 10 clases',
+    'con 10 clases',
+    'quiero un sistema de ventas',
   ])('whole project: %s', (msg) => {
     expect(classifyRequest(msg)).toBe('PROJECT');
   });
@@ -51,7 +70,7 @@ describe('classifyRequest', () => {
     },
   );
 
-  it.each(['Crea la clase Sistema', 'Agrega la clase Factura al diagrama', 'Ordena el diagrama', 'corrige el nombre de Pedido'])(
+  it.each(['Crea la clase Sistema', 'Agrega la clase Factura al diagrama', 'Ordena el diagrama', 'corrige el nombre de Pedido', 'elimina las 5 clases', 'Añade una clase para un sistema de venta', 'agrega 2 clases'])(
     'single change, not a project: %s',
     (msg) => {
       expect(classifyRequest(msg)).toBe('CHANGE');
@@ -61,5 +80,34 @@ describe('classifyRequest', () => {
   it('a plain question stays a question', () => {
     expect(classifyRequest('¿Qué es un atributo derivado?')).toBe('QUESTION');
     expect(classifyRequest('¿Qué hizo cada integrante del equipo en este diagrama últimamente?')).toBe('QUESTION');
+  });
+});
+
+describe('confirmations', () => {
+  it.each(['si hazlo', 'sí, hazlo', 'si', 'dale', 'ok, adelante', 'si porfavor', 'Hazlo'])('bare: %s', (msg) => {
+    expect(isBareConfirmation(msg)).toBe(true);
+  });
+
+  it.each(['si, agrega la clase Pago', 'no', 'si quito la clase Pago, ¿qué pasa?', 'realiza un sistema de ventas'])(
+    'not bare: %s',
+    (msg) => {
+      expect(isBareConfirmation(msg)).toBe(false);
+    },
+  );
+
+  const user = (text: string) => ({ isAiResponse: false, text, appliedOperationsCount: 0 });
+  const ai = (appliedOperationsCount: number) => ({ isAiResponse: true, text: '…', appliedOperationsCount });
+
+  it('recovers the pending request, even after several "si hazlo"', () => {
+    expect(pendingRequest([user('realiza un sistema de ventas'), ai(0)])).toBe('realiza un sistema de ventas');
+    expect(pendingRequest([user('realiza un sistema de ventas'), ai(0), user('si hazlo'), ai(0)])).toBe(
+      'realiza un sistema de ventas',
+    );
+  });
+
+  it('does not repeat a request that was already applied, nor a question', () => {
+    expect(pendingRequest([user('agrega la clase Pago'), ai(1)])).toBeUndefined();
+    expect(pendingRequest([user('¿Qué es una herencia?'), ai(0)])).toBeUndefined();
+    expect(pendingRequest([])).toBeUndefined();
   });
 });

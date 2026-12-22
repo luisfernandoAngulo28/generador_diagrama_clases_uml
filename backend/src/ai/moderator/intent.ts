@@ -7,24 +7,44 @@
  *     ("sí, hazlo", "dale", "ok, adelante").
  * Questions like "¿quién creó Pedido?" or "¿qué es una composición?" never
  * touch the shared diagram, whatever the model answers.
+ *
+ * Everything is matched without accents ("anade", "añade" and "añadé" are the
+ * same) and each verb accepts its pronouns ("agrégame", "borrame", "colocale").
+ * Past forms stay out: "agregó" → "agrego" is not in the list.
  */
 const CHANGE_VERBS = [
-  'crea', 'crear', 'creá', 'créala', 'créalo', 'créalas', 'créalos',
-  'agrega', 'agregar', 'agregá', 'agrégale', 'agrégala', 'agrégalo', 'añade', 'añadir', 'añádele', 'anade', 'anadir',
-  'elimina', 'eliminar', 'elimínala', 'elimínalo', 'borra', 'borrar', 'quita', 'quitar', 'remueve', 'remover', 'saca', 'sacar',
-  'renombra', 'renombrar', 'renómbrala', 'renómbralo', 'cambia', 'cambiar', 'cámbiale', 'modifica', 'modificar',
-  'transforma', 'transformar', 'transfórmala', 'convierte', 'convertir', 'conviértela',
-  'relaciona', 'relacionar', 'relaciónala', 'relaciónalo', 'relaciónalas', 'relaciónalos',
-  'conecta', 'conectar', 'une', 'unir', 'asocia', 'asociar', 'vincula', 'vincular',
-  'ordena', 'ordenar', 'organiza', 'organizar', 'reorganiza', 'reorganizar', 'acomoda', 'acomodar',
-  'genera', 'generar', 'pon', 'poner', 'ponle', 'hereda', 'heredar', 'aplica', 'aplicar', 'aplícalo', 'aplícalos',
-  'haz', 'hacer', 'hazlo', 'hazla', 'implementa', 'implementar', 'impleméntalo', 'impleméntala',
-  'completa', 'completar', 'complétalo', 'construye', 'construir', 'arma', 'armar', 'modela', 'modelar',
-  'diseña', 'diseñar', 'dibuja', 'dibujar', 'procede', 'proceder', 'hazme', 'corrige', 'corrígelo', 'corrígela', 'arregla', 'arréglalo', 'mejora', 'mejóralo',
+  'crea', 'crear', 'agrega', 'agregar', 'anade', 'anadir', 'incluye', 'incluir', 'inserta', 'insertar',
+  'elimina', 'eliminar', 'borra', 'borrar', 'quita', 'quitar', 'remueve', 'remover', 'saca', 'sacar',
+  'renombra', 'renombrar', 'cambia', 'cambiar', 'modifica', 'modificar', 'actualiza', 'actualizar',
+  'transforma', 'transformar', 'convierte', 'convertir', 'relaciona', 'relacionar', 'conecta', 'conectar',
+  'une', 'unir', 'asocia', 'asociar', 'vincula', 'vincular', 'ordena', 'ordenar', 'organiza', 'organizar',
+  'reorganiza', 'reorganizar', 'acomoda', 'acomodar', 'genera', 'generar', 'pon', 'poner', 'coloca', 'colocar',
+  'hereda', 'heredar', 'aplica', 'aplicar', 'haz', 'hacer', 'implementa', 'implementar', 'completa', 'completar',
+  'construye', 'construir', 'arma', 'armar', 'modela', 'modelar', 'disena', 'disenar', 'dibuja', 'dibujar',
+  'desarrolla', 'desarrollar', 'procede', 'proceder', 'corrige', 'corregir', 'arregla', 'arreglar', 'mejora', 'mejorar',
   'avanza', 'avanzar', 'avancemos', 'empieza', 'empecemos', 'comienza', 'comencemos',
 ];
 
-const VERB_PATTERN = new RegExp(`(^|[^\\p{L}])(${CHANGE_VERBS.join('|')})([^\\p{L}]|$)`, 'iu');
+const PRONOUNS = '(?:me|nos|se|le|les|lo|la|los|las)?(?:lo|la|los|las)?';
+
+const VERB_PATTERN = new RegExp(
+  `(?:^|[^\\p{L}])(?:(?:${CHANGE_VERBS.join('|')})${PRONOUNS}|hace(?:me|nos|le|les|lo|la|los|las)(?:lo|la|los|las)?)(?![\\p{L}])`,
+  'iu',
+);
+
+/**
+ * "realiza" is also what a class does ("¿un cliente realiza pedidos?"), so it
+ * only counts as an order when it opens the sentence or follows a request.
+ */
+const ORDER_OPENING =
+  '(?:^|[,.;:!?¡]\\s*|(?:hola+|holis+|por\\s*favor|porfa|ahora|quiero|necesito|puedes|podrias|ayudas? a|ayudame a|vamos a)\\s+)';
+const REALIZA_PATTERN = new RegExp(`${ORDER_OPENING}realizar?${PRONOUNS}\\s+\\p{L}`, 'iu');
+
+/** "con 10 clases", "que sean seis clases": completes the project asked for before. */
+const CLASS_COUNT_PATTERN =
+  /(?:^|[^\p{L}\d])(\d{1,2}|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\s+clases(?!\p{L})/iu;
+const COUNT_FOLLOW_UP = /^(?:pero\s+)?(?:con|de|que sean|que tenga)\s+(?:unas?\s+)?\S+\s+clases(?!\p{L})/iu;
+const DELETE_PATTERN = new RegExp(`(?:^|[^\\p{L}])(?:elimina|borra|quita|remueve|saca)r?${PRONOUNS}(?!\\p{L})`, 'iu');
 
 /**
  * "sí, hazlo" / "dale" / "ok, adelante" — answering a change the moderator proposed.
@@ -35,24 +55,92 @@ const VERB_PATTERN = new RegExp(`(^|[^\\p{L}])(${CHANGE_VERBS.join('|')})([^\\p{
 const CONFIRMATION_PATTERN =
   /^[\s¡!]*(sí|si(?=\s*([,.!]|por\s*favor|$))|ok(ay)?|dale|claro|de acuerdo|perfecto|confirmo|adelante|listo)(?=[\s,.!¡]|$)/iu;
 
+const CONFIRMATION_WORD =
+  '(?:si+|ok(?:ay)?|dale|claro|de acuerdo|perfecto|confirmo|adelante|listo|bueno|ya|(?:haz|hace|aplica|crea|agrega|realiza|procede)(?:lo|la|los|las)?|por\\s*favor|porfa)';
+const BARE_CONFIRMATION = new RegExp(
+  `^[\\s¡!]*${CONFIRMATION_WORD}(?:[\\s,.!¡]+${CONFIRMATION_WORD})*[\\s,.!]*$`,
+  'iu',
+);
+
+/** Lowercase, without accents: "Añádele" → "anadele". */
+function plain(message: string): string {
+  return message.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+}
+
 export function isExplicitChangeRequest(message: string): boolean {
-  const text = message.normalize('NFC').trim();
-  return VERB_PATTERN.test(text) || CONFIRMATION_PATTERN.test(text);
+  const text = plain(message);
+  return (
+    VERB_PATTERN.test(text) ||
+    REALIZA_PATTERN.test(text) ||
+    COUNT_FOLLOW_UP.test(text) ||
+    WANTED_PROJECT_PATTERN.test(text) ||
+    CONFIRMATION_PATTERN.test(message.normalize('NFC').trim())
+  );
 }
 
 export type RequestKind = 'QUESTION' | 'CHANGE' | 'REVIEW' | 'PROJECT';
 
-/** "crea un diagrama…", "hazme el proyecto…", "modela un sistema…" — not "crea la clase Sistema". */
-const PROJECT_PATTERN =
-  /(^|[^\p{L}])(crea|crear|créame|genera|generar|genérame|arma|armar|ármame|diseña|diseñar|diséñame|modela|modelar|haz|hacer|hazme|construye|construir)\s+(un|una|el|la|mi|nuestro|nuestra)?\s*(nuevo\s+)?(diagrama|proyecto|sistema|modelo)([^\p{L}]|$)/iu;
+const PROJECT_NOUN = '(?:diagrama|proyecto|sistema|modelo)(?!\\p{L})';
+
+/** "crea un diagrama…", "haceme el proyecto…", "modela un sistema…" — not "crea la clase Sistema". */
+const PROJECT_PATTERN = new RegExp(
+  `(?:^|[^\\p{L}])(?:crear?|generar?|armar?|disenar?|modelar?|dibujar?|desarrollar?|haz|hacer?|construye|construir)${PRONOUNS}` +
+    `\\s+(?:(?:un|una|el|la|mi|nuestro|nuestra|otro)\\s+)?(?:nuevo\\s+)?${PROJECT_NOUN}`,
+  'iu',
+);
+const REALIZA_PROJECT_PATTERN = new RegExp(
+  `${ORDER_OPENING}realizar?${PRONOUNS}\\s+(?:(?:un|una|el|la|mi|nuestro|otro)\\s+)?(?:nuevo\\s+)?${PROJECT_NOUN}`,
+  'iu',
+);
+/** "quiero un sistema de ventas", "dame un diagrama de…". */
+const WANTED_PROJECT_PATTERN = new RegExp(
+  `(?:^|[^\\p{L}])(?:quiero|necesito|dame|quisiera)\\s+(?:un|otro)\\s+(?:nuevo\\s+)?${PROJECT_NOUN}`,
+  'iu',
+);
 
 const REVIEW_PATTERN =
-  /(^|[^\p{L}])(revisa|revisar|revísalo|revises|revisión|evalúa|evaluar|analiza|analizar|audita|auditar|qué problemas|qué errores|está bien)([^\p{L}]|$)/iu;
+  /(^|[^\p{L}])(revisa|revisar|revisalo|revises|revision|evalua|evaluar|analiza|analizar|audita|auditar|que problemas|que errores|esta bien)([^\p{L}]|$)/iu;
 
 /** What the person wants from the moderator; decides the extra context and limits of the call. */
 export function classifyRequest(message: string): RequestKind {
-  const text = message.normalize('NFC').trim();
-  if (PROJECT_PATTERN.test(text)) return 'PROJECT';
+  const text = plain(message);
+  if (PROJECT_PATTERN.test(text) || REALIZA_PROJECT_PATTERN.test(text) || WANTED_PROJECT_PATTERN.test(text)) {
+    return 'PROJECT';
+  }
   if (REVIEW_PATTERN.test(text)) return 'REVIEW';
-  return isExplicitChangeRequest(text) ? 'CHANGE' : 'QUESTION';
+  if (!isExplicitChangeRequest(message)) return 'QUESTION';
+  return asksForManyClasses(text) && !DELETE_PATTERN.test(text) ? 'PROJECT' : 'CHANGE';
+}
+
+/** Four classes or more in one message is a whole model, not a single change. */
+function asksForManyClasses(text: string): boolean {
+  const count = CLASS_COUNT_PATTERN.exec(text)?.[1];
+  return count !== undefined && !(Number(count) < 4);
+}
+
+/** The whole message is a "sí, hazlo": it says nothing about WHAT to do. */
+export function isBareConfirmation(message: string): boolean {
+  return BARE_CONFIRMATION.test(plain(message));
+}
+
+export interface ThreadMessage {
+  isAiResponse: boolean;
+  text: string;
+  appliedOperationsCount: number;
+}
+
+/**
+ * What a "sí, hazlo" confirms: the person's last real request, if it asked for
+ * a change and nothing was applied since. Undefined when there is nothing
+ * pending (then the confirmation answers the moderator's own last proposal).
+ */
+export function pendingRequest(thread: ThreadMessage[]): string | undefined {
+  for (const message of [...thread].reverse()) {
+    if (message.isAiResponse) {
+      if (message.appliedOperationsCount > 0) return undefined;
+    } else if (!isBareConfirmation(message.text)) {
+      return isExplicitChangeRequest(message.text) ? message.text : undefined;
+    }
+  }
+  return undefined;
 }

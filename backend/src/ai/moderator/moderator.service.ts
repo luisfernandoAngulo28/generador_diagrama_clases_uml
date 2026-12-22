@@ -15,7 +15,7 @@ import type { JwtPayload } from '../../auth/auth.service.js';
 import { AiService } from '../ai.service.js';
 import type { ChatImage } from '../providers/ai-provider.interface.js';
 import { applyCanvasPolicy } from './canvas-policy.js';
-import { classifyRequest, isExplicitChangeRequest } from './intent.js';
+import { classifyRequest, isBareConfirmation, isExplicitChangeRequest, pendingRequest } from './intent.js';
 import { droppedOperationsNote } from '../validate-operations.js';
 import { validateModel } from '../../diagrams/validation.util.js';
 import type { DiagramOperation } from '../operations.types.js';
@@ -115,7 +115,7 @@ export class ModeratorService implements OnModuleInit {
     image?: ChatImage,
   ): Promise<Omit<ModeratorAnswer, 'question'>> {
     const asker = toActor(user);
-    const text = stripAiMention(question.text);
+    const ownText = stripAiMention(question.text);
     const diagram = await this.diagramsService.findOne(diagramId);
     const notThisQuestion = { _id: { $ne: question.id } };
 
@@ -138,7 +138,14 @@ export class ModeratorService implements OnModuleInit {
       this.sessionsService.getLatest(diagramId),
     ]);
 
-    const requestKind = classifyRequest(text);
+    askerThread.reverse();
+    // "sí, hazlo" alone says nothing about what to do: bring back the request that is still pending.
+    const pending = isBareConfirmation(ownText)
+      ? pendingRequest(askerThread.map((m) => ({ ...m, text: stripAiMention(m.text) })))
+      : undefined;
+    const text = pending ? `${pending}\n(Confirmado: «${ownText}». Aplícalo ahora.)` : ownText;
+
+    const requestKind = classifyRequest(pending ?? ownText);
     const findings =
       requestKind === 'REVIEW' ? describeFindings(diagram.model) : [];
 
@@ -153,7 +160,7 @@ export class ModeratorService implements OnModuleInit {
         .reverse()
         .map((a) => ({ userName: a.actor.userName, summary: a.summary, timestamp: a.timestamp })),
       roomChat: roomChat.reverse().map(toChatLine),
-      askerThread: askerThread.reverse().map(toChatLine),
+      askerThread: askerThread.map(toChatLine),
       canEditCanvas: diagram.aiCanEditCanvas,
       timeZone: this.configService.get<string>('APP_TIME_ZONE'),
     };

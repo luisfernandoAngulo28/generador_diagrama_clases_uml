@@ -52,10 +52,22 @@ di cómo los resolverías. Puedes usar hasta ~200 palabras. No cambies el lienzo
 
 const PROJECT_REQUEST = `## Proyecto completo solicitado
 Modela el sistema COMPLETO de una sola vez en "operations", sin pedir confirmación:
-- de 4 a 8 clases del dominio, cada una con "id" Long isPrimaryKey true y sus atributos con tipos Java;
+- de 4 a 8 clases del dominio (si piden una cantidad exacta, que el diagrama termine con esa cantidad), cada una con "id" Long isPrimaryKey true y sus atributos con tipos Java;
 - todas las relaciones entre ellas, con el tipo correcto;
-- no vuelvas a crear las clases que ya existen: reutilízalas en las relaciones.
+- no vuelvas a crear las clases que ya existen: reutilízalas en las relaciones;
+- cumple también lo demás que pida el mismo mensaje (por ejemplo, eliminar una clase).
+Está permitido y es lo que se espera: no digas que son demasiadas clases ni propongas ir por partes.
 En "reply" resume en pocas líneas qué clases creaste y por qué.`;
+
+const CHANGE_REQUEST = `## Cambio solicitado
+Este mensaje PIDE un cambio en el lienzo: hazlo ahora en "operations", sin pedir confirmación.
+- Si faltan detalles (qué clases relacionar, qué tipo, qué atributos), elige lo más razonable para el dominio y dilo en "reply".
+- Si el nombre tiene un error de tipeo o de mayúsculas y se parece a una sola clase existente, usa esa clase.
+- Si piden eliminar algo, elimínalo: puedes advertir la consecuencia en "reply", pero no te niegues.
+- Un atributo sin clase indicada: aplícalo a la clase que lo tiene; si lo tienen varias, a todas ellas.
+- "todas las clases" significa una operación por cada clase existente.
+- Pregunta solo si de verdad no se puede saber qué quiere (por ejemplo, un "eliminar" suelto).
+- No digas que hiciste algo que no esté en "operations".`;
 
 const LITE_READ_ONLY = '\nEste mensaje NO pide cambios: "operations" debe quedar [].\n';
 
@@ -107,6 +119,7 @@ ${formatChat(ctx.askerThread, time)}`,
     OPERATIONS_AND_FORMAT(ctx.askerName),
     ...(ctx.requestKind === 'REVIEW' ? [REVIEW_REQUEST(ctx.validationFindings ?? [])] : []),
     ...(ctx.requestKind === 'PROJECT' ? [PROJECT_REQUEST] : []),
+    ...(ctx.requestKind === 'CHANGE' ? [CHANGE_REQUEST] : []),
     ...(ctx.canEditCanvas === false ? [SUGGESTIONS_ONLY(ctx.askerName)] : []),
   ];
   return sections.join('\n\n');
