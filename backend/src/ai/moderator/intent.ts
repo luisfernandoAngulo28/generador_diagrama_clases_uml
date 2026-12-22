@@ -40,11 +40,34 @@ const ORDER_OPENING =
   '(?:^|[,.;:!?¡]\\s*|(?:hola+|holis+|por\\s*favor|porfa|ahora|quiero|necesito|puedes|podrias|ayudas? a|ayudame a|vamos a)\\s+)';
 const REALIZA_PATTERN = new RegExp(`${ORDER_OPENING}realizar?${PRONOUNS}\\s+\\p{L}`, 'iu');
 
+/**
+ * "hagamos un sistema", "agreguemos la clase Pago", "quiero que me hagas…": the
+ * way a team talks to its moderator. "no agreguemos nada" is not an order, and
+ * "creemos" only counts before an article ("creemos que está bien" is an opinion).
+ */
+const BUILD_TOGETHER =
+  '(?:hagamos|armemos|generemos|disenemos|modelemos|dibujemos|desarrollemos|construyamos|realicemos|creemos(?=\\s+(?:un|una|otro|otra)\\s))';
+const EDIT_TOGETHER =
+  '(?:agreguemos|anadamos|incluyamos|insertemos|eliminemos|borremos|quitemos|saquemos|renombremos|cambiemos|modifiquemos|actualicemos|' +
+  'relacionemos|conectemos|unamos|asociemos|vinculemos|ordenemos|organicemos|pongamos|coloquemos|apliquemos|implementemos|completemos|' +
+  'corrijamos|arreglemos|mejoremos)';
+const BUILD_FOR_ME =
+  '(?:que\\s+(?:(?:me|nos|lo|la|los|las)\\s+)?(?:hagas|armes|generes|disenes|modeles|dibujes|desarrolles|construyas|realices|crees))';
+const EDIT_FOR_ME =
+  '(?:que\\s+(?:(?:me|nos|le|les|lo|la|los|las)\\s+)?(?:agregues|anadas|incluyas|elimines|borres|quites|renombres|cambies|modifiques|conectes|ordenes|pongas|coloques|completes|corrijas|arregles|mejores))';
+const TOGETHER_PATTERN = new RegExp(
+  `(?<!(?:^|[^\\p{L}])no\\s+)(?<!\\p{L})(?:(?:${BUILD_TOGETHER}|${EDIT_TOGETHER}|hagamo|agreguemo|eliminemo|borremo|quitemo)${PRONOUNS}|${BUILD_FOR_ME}|${EDIT_FOR_ME})(?!\\p{L})`,
+  'iu',
+);
+
 /** "con 10 clases", "que sean seis clases": completes the project asked for before. */
 const CLASS_COUNT_PATTERN =
   /(?:^|[^\p{L}\d])(\d{1,2}|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\s+clases(?!\p{L})/iu;
 const COUNT_FOLLOW_UP = /^(?:pero\s+)?(?:con|de|que sean|que tenga)\s+(?:unas?\s+)?\S+\s+clases(?!\p{L})/iu;
-const DELETE_PATTERN = new RegExp(`(?:^|[^\\p{L}])(?:elimina|borra|quita|remueve|saca)r?${PRONOUNS}(?!\\p{L})`, 'iu');
+const DELETE_PATTERN = new RegExp(
+  `(?:^|[^\\p{L}])(?:(?:elimina|borra|quita|remueve|saca)r?${PRONOUNS}|eliminemos|borremos|quitemos|saquemos|elimines|borres|quites)(?!\\p{L})`,
+  'iu',
+);
 
 /**
  * "sí, hazlo" / "dale" / "ok, adelante" — answering a change the moderator proposed.
@@ -56,7 +79,7 @@ const CONFIRMATION_PATTERN =
   /^[\s¡!]*(sí|si(?=\s*([,.!]|por\s*favor|$))|ok(ay)?|dale|claro|de acuerdo|perfecto|confirmo|adelante|listo)(?=[\s,.!¡]|$)/iu;
 
 const CONFIRMATION_WORD =
-  '(?:si+|ok(?:ay)?|dale|claro|de acuerdo|perfecto|confirmo|adelante|listo|bueno|ya|(?:haz|hace|aplica|crea|agrega|realiza|procede)(?:lo|la|los|las)?|por\\s*favor|porfa)';
+  '(?:si+|ok(?:ay)?|dale|claro|de acuerdo|perfecto|confirmo|adelante|listo|bueno|ya|(?:haz|hace|aplica|crea|agrega|realiza|procede)(?:lo|la|los|las)?|hagamos(?:lo|la|los|las)?|por\\s*favor|porfa)';
 const BARE_CONFIRMATION = new RegExp(
   `^[\\s¡!]*${CONFIRMATION_WORD}(?:[\\s,.!¡]+${CONFIRMATION_WORD})*[\\s,.!]*$`,
   'iu',
@@ -72,6 +95,7 @@ export function isExplicitChangeRequest(message: string): boolean {
   return (
     VERB_PATTERN.test(text) ||
     REALIZA_PATTERN.test(text) ||
+    TOGETHER_PATTERN.test(text) ||
     COUNT_FOLLOW_UP.test(text) ||
     WANTED_PROJECT_PATTERN.test(text) ||
     CONFIRMATION_PATTERN.test(message.normalize('NFC').trim())
@@ -80,21 +104,27 @@ export function isExplicitChangeRequest(message: string): boolean {
 
 export type RequestKind = 'QUESTION' | 'CHANGE' | 'REVIEW' | 'PROJECT';
 
-const PROJECT_NOUN = '(?:diagrama|proyecto|sistema|modelo)(?!\\p{L})';
+const PROJECT_NOUN =
+  '(?:(?:nuevo|pequeno|sencillo|simple|buen)\\s+)?(?:diagrama|proyecto|sistema|modelo)(?!\\p{L})';
 
 /** "crea un diagrama…", "haceme el proyecto…", "modela un sistema…" — not "crea la clase Sistema". */
 const PROJECT_PATTERN = new RegExp(
   `(?:^|[^\\p{L}])(?:crear?|generar?|armar?|disenar?|modelar?|dibujar?|desarrollar?|haz|hacer?|construye|construir)${PRONOUNS}` +
-    `\\s+(?:(?:un|una|el|la|mi|nuestro|nuestra|otro)\\s+)?(?:nuevo\\s+)?${PROJECT_NOUN}`,
+    `\\s+(?:(?:un|una|el|la|mi|nuestro|nuestra|otro)\\s+)?${PROJECT_NOUN}`,
   'iu',
 );
 const REALIZA_PROJECT_PATTERN = new RegExp(
-  `${ORDER_OPENING}realizar?${PRONOUNS}\\s+(?:(?:un|una|el|la|mi|nuestro|otro)\\s+)?(?:nuevo\\s+)?${PROJECT_NOUN}`,
+  `${ORDER_OPENING}realizar?${PRONOUNS}\\s+(?:(?:un|una|el|la|mi|nuestro|otro)\\s+)?${PROJECT_NOUN}`,
+  'iu',
+);
+/** "hagamos un sistema sencillo de compra y venta", "quiero que me hagas un sistema…". */
+const TOGETHER_PROJECT_PATTERN = new RegExp(
+  `(?<!(?:^|[^\\p{L}])no\\s+)(?<!\\p{L})(?:${BUILD_TOGETHER}|${BUILD_FOR_ME})\\s+(?:(?:un|una|el|la|mi|nuestro|nuestra|otro)\\s+)?${PROJECT_NOUN}`,
   'iu',
 );
 /** "quiero un sistema de ventas", "dame un diagrama de…". */
 const WANTED_PROJECT_PATTERN = new RegExp(
-  `(?:^|[^\\p{L}])(?:quiero|necesito|dame|quisiera)\\s+(?:un|otro)\\s+(?:nuevo\\s+)?${PROJECT_NOUN}`,
+  `(?:^|[^\\p{L}])(?:quiero|necesito|dame|quisiera)\\s+(?:un|otro)\\s+${PROJECT_NOUN}`,
   'iu',
 );
 
@@ -104,7 +134,12 @@ const REVIEW_PATTERN =
 /** What the person wants from the moderator; decides the extra context and limits of the call. */
 export function classifyRequest(message: string): RequestKind {
   const text = plain(message);
-  if (PROJECT_PATTERN.test(text) || REALIZA_PROJECT_PATTERN.test(text) || WANTED_PROJECT_PATTERN.test(text)) {
+  if (
+    PROJECT_PATTERN.test(text) ||
+    REALIZA_PROJECT_PATTERN.test(text) ||
+    TOGETHER_PROJECT_PATTERN.test(text) ||
+    WANTED_PROJECT_PATTERN.test(text)
+  ) {
     return 'PROJECT';
   }
   if (REVIEW_PATTERN.test(text)) return 'REVIEW';

@@ -25,6 +25,10 @@ describe('isExplicitChangeRequest', () => {
     'haceme una clase Venta',
     'holaa realiza la clase Pedido',
     'anade su relacion',
+    'agreguemos la clase Pago',
+    'agreguémosle un atributo total a Pedido',
+    'hagámoslo',
+    'quiero que me agregues la clase Pago',
   ])('detects a change request: %s', (msg) => {
     expect(isExplicitChangeRequest(msg)).toBe(true);
   });
@@ -40,6 +44,10 @@ describe('isExplicitChangeRequest', () => {
     '¿Un cliente realiza muchos pedidos?',
     '¿Qué hace la clase Pedido?',
     '¿Quién agregó el atributo total?',
+    'creemos que el diagrama está bien',
+    'no agreguemos nada todavía',
+    '¿crees que falta una clase?',
+    '¿qué pasa si eliminamos Pago?',
     'no',
   ])('treats as a question: %s', (msg) => {
     expect(isExplicitChangeRequest(msg)).toBe(false);
@@ -59,6 +67,11 @@ describe('classifyRequest', () => {
     'agregame todo lo que sea necesario para que sean 10 clases',
     'con 10 clases',
     'quiero un sistema de ventas',
+    // Local chat, 22/12/2026: the small model only said hello back.
+    'holaa  hagamos un sistema sencillo de compra y venta',
+    'creemos un sistema de ventas',
+    'quiero que me hagas un pequeño sistema de ventas',
+    'armemos el diagrama de una veterinaria',
   ])('whole project: %s', (msg) => {
     expect(classifyRequest(msg)).toBe('PROJECT');
   });
@@ -70,7 +83,7 @@ describe('classifyRequest', () => {
     },
   );
 
-  it.each(['Crea la clase Sistema', 'Agrega la clase Factura al diagrama', 'Ordena el diagrama', 'corrige el nombre de Pedido', 'elimina las 5 clases', 'Añade una clase para un sistema de venta', 'agrega 2 clases'])(
+  it.each(['Crea la clase Sistema', 'Agrega la clase Factura al diagrama', 'Ordena el diagrama', 'corrige el nombre de Pedido', 'elimina las 5 clases', 'eliminemos las 5 clases', 'hagamos la clase Pago', 'Añade una clase para un sistema de venta', 'agrega 2 clases'])(
     'single change, not a project: %s',
     (msg) => {
       expect(classifyRequest(msg)).toBe('CHANGE');
@@ -103,6 +116,11 @@ describe('confirmations', () => {
     expect(pendingRequest([user('realiza un sistema de ventas'), ai(0), user('si hazlo'), ai(0)])).toBe(
       'realiza un sistema de ventas',
     );
+  });
+
+  it('a "si" recovers "hagamos un sistema"', () => {
+    const request = 'holaa hagamos un sistema sencillo de compra y venta';
+    expect(pendingRequest([user(request), ai(0)])).toBe(request);
   });
 
   it('does not repeat a request that was already applied, nor a question', () => {
